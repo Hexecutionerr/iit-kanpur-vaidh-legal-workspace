@@ -1,0 +1,2171 @@
+================================================================================
+PROJECT MASTER GUIDE — VAIDH LEGAL WORKSPACE
+IIT Kanpur Exploration Lab — Workspace Developer Internship Assignment
+================================================================================
+Last Updated : Phase 3 — Complete Full-Stack Prototype (Backend + Next.js Frontend)
+Status       : Phase 0 ✅ + Phase 1 ✅ + Phase 2 (Tasks 02–05) ✅ + Phase 3 (Frontend) ✅
+Single Source: This file is the ONLY master reference for learning, architecture,
+               decisions, implementation, tests, and interview preparation.
+               Do NOT create overlapping guides.
+Change Log:
+  2026-12-18  Initial creation — full analysis, architecture, roadmap populated.
+  2026-12-19  Phase 0 tasks 0.3-0.9 + Phase 1 tasks 1.1-1.11 complete.
+              Core backend: models, auth, permissions, routers, seed, tests.
+  2026-12-23  Phase 2 complete: Tasks 02, 03, 04, and 05 wired into main.py,
+              verified with 23 passing pytest tests across test_auth_rbac.py and
+              test_core_features.py.
+  2026-12-23  Phase 3 complete: Next.js 14 + TypeScript + Tailwind + Tiptap
+              frontend built inside Workspace_Assignment/frontend/, root README.md
+              created, database reset & re-seeded with updated schema.
+================================================================================
+
+QUICK NAVIGATION
+-----------------
+SECTION 1  — PROJECT OVERVIEW
+SECTION 2  — ASSIGNMENT ANALYSIS
+SECTION 3  — TECHNOLOGY STACK
+SECTION 4  — SYSTEM ARCHITECTURE
+SECTION 5  — FOLDER STRUCTURE
+SECTION 6  — DATABASE DESIGN
+SECTION 7  — FEATURE IMPLEMENTATION GUIDE  [filled as features complete]
+SECTION 8  — ARCHITECTURE DECISIONS
+SECTION 9  — DEVELOPMENT ROADMAP
+SECTION 10 — TESTING AND DEBUGGING
+SECTION 11 — INTERVIEW PREPARATION
+SECTION 12 — SETUP AND EXECUTION
+
+================================================================================
+SECTION 1 — PROJECT OVERVIEW
+================================================================================
+
+WHAT WE ARE BUILDING
+---------------------
+Vaidh is a multi-firm legal document collaboration platform. It is a local web
+application where lawyers from different law firms can:
+  - Manage client cases with strict per-firm, per-matter access control
+  - Import, edit, and export legal documents (DOCX and PDF)
+  - Work on the same document simultaneously with real-time sync
+  - Maintain a full, immutable revision history
+  - Create separate working branches of a document
+  - Merge branches through a formal three-way merge + partner approval workflow
+  - Request and receive AI-assisted rewrites with full accept/reject control
+
+WHY WE ARE BUILDING IT
+-----------------------
+The assignment is from IIT Kanpur Exploration Lab as part of a Workspace Developer
+Internship selection process. It tests whether a candidate can build a working
+prototype of a complex, multi-user, security-critical application from scratch.
+
+REAL-WORLD USE CASE
+--------------------
+Law firms deal in highly confidential client information. Lawyers from different
+firms must NEVER see each other's documents. Within one firm, different lawyers
+work on the same agreement, propose conflicting edits, and need a formal approval
+process before any change becomes final. AI tools can assist drafting, but a
+lawyer — not the AI — must make every final decision.
+
+ASSIGNMENT OBJECTIVES (from PDF page 1)
+----------------------------------------
+  - Build all five tasks in ONE working local prototype
+  - Use the supplied sample cases and documents
+  - Prioritize: permissions, saved work, review and merge correctness, design clarity
+  - Visual polish is NOT the priority
+  - Must run on another computer using the README alone
+  - Demo mode: no model download or API keys needed
+  - Individual work; AI tools and libraries allowed
+
+SUBMISSION DEADLINE
+--------------------
+23 December 2026, 11:00 AM IST
+Submission form: https://docs.google.com/forms/d/e/1FAIpQLSdp-N51H3vVmPQ3J0nXVddPokwL_KmmKzcBMp57Bz9iShs_SQ/viewform
+Required deliverables: Code ZIP, 3-4 min video, scanned PDF of 10 handwritten answers
+
+================================================================================
+SECTION 2 — ASSIGNMENT ANALYSIS
+================================================================================
+
+2.1 FIRMS, CLIENTS, MATTERS, USERS
+------------------------------------
+Firms:
+  FIRM-A: Mehta & Rao Legal (New Delhi)
+  FIRM-B: Iyer & Menon Associates (Bengaluru)
+
+Clients and Matters:
+  CLIENT-SAHYADRI  → FIRM-A → Matter A-ACQ-001         (Sahyadri acquisition)
+  CLIENT-ARAVALI   → FIRM-A → Matter A-RESTRICTED-002  (Restricted dispute)
+  CLIENT-MALABAR   → FIRM-B → Matter B-MATTER-001       (Supplier dispute)
+
+Users and Access (from seed_data.json):
+  Maya Sen    — FIRM-A partner    — A-ACQ-001 + A-RESTRICTED-002
+  Arjun Rao   — FIRM-A editor     — A-ACQ-001 + A-RESTRICTED-002
+  Nisha Verma — FIRM-A editor     — A-ACQ-001 ONLY
+  Kabir Das   — FIRM-A reviewer   — A-ACQ-001 ONLY (invited, pre-accepted)
+  Leena Shah  — FIRM-B partner    — B-MATTER-001 ONLY
+
+CRITICAL ACCESS DENIALS (must be tested and demonstrated):
+  BLOCKED: Nisha  → A-RESTRICTED-002 (same firm, different matter)
+  BLOCKED: Leena  → any FIRM-A matter (different firm entirely)
+  BLOCKED: Maya, Arjun, Nisha, Kabir → B-MATTER-001 (cross-firm)
+  Test method: document ID lookup, preview link, search — all three must deny
+
+Role Permissions Matrix:
+  Action                          | partner | editor | invited_reviewer
+  --------------------------------|---------|--------|----------------
+  Read documents                  |   YES   |  YES   |      YES
+  Edit documents                  |   YES   |  YES   |      NO
+  Create branches                 |   YES   |  YES   |      NO
+  Request review                  |   YES   |  YES   |      NO
+  Comment                         |   YES   |  YES   |      YES
+  Approve merge                   |   YES   |   NO   |      NO
+  Merge after approval            |   YES   |  YES   |      NO
+  Upload documents                |   YES   |  YES   |      NO
+  Manage members (add/remove)     |   YES   |   NO   |      NO
+  Change roles                    |   YES   |   NO   |      NO
+
+2.2 SOURCE DOCUMENTS (sample_data/sources/)
+--------------------------------------------
+File                                  | Source ID         | Matter
+--------------------------------------|-------------------|------------------
+01_acquisition_agreement_v1.docx      | SRC-AGREEMENT r1  | A-ACQ-001
+02_commercial_terms.pdf               | SRC-TERMS r1      | A-ACQ-001
+03_bilingual_client_note.docx         | SRC-CLIENT-NOTE   | A-ACQ-001
+04_due_diligence_note.pdf             | SRC-DILIGENCE     | A-ACQ-001
+05_requested_amendments.docx          | SRC-AMENDMENTS    | A-ACQ-001
+06_closing_checklist.pdf              | SRC-CLOSING       | A-ACQ-001
+07_acquisition_agreement_v2.docx      | SRC-AGREEMENT r2  | A-ACQ-001  ← replaces r1
+08_aravali_restricted_dispute.pdf     | SRC-ARAVALI-BRIEF | A-RESTRICTED-002
+09_malabar_supplier_agreement.docx    | SRC-MALABAR-AGR   | B-MATTER-001
+
+Key content extracted from documents:
+  01_acquisition_agreement_v1.docx:
+    Clause 1 — Effective date: 15 June 2027
+    Clause 2 — Liability cap: INR 3,000,000
+    Clause 3 — Confidentiality: 3 years from effective date
+    No notice period clause present
+
+  02_commercial_terms.pdf:
+    Proposed effective date: 1 July 2027    ← CONFLICTS with clause 1
+    Proposed liability cap: INR 5,000,000   ← CONFLICTS with clause 2
+    Notice period: "No notice period has been agreed" ← UNKNOWN, not 0
+
+  03_bilingual_client_note.docx:
+    Contains English + Hindi text
+    Headings, bullet lists, numbered lists, bold, italic
+    Hindi example: "सूचना की अवधि अभी तय नहीं हुई है।"
+    Critical: must survive DOCX import → edit → export → reopen intact
+
+2.3 TASK 01 — WORKSPACE FOR FIRMS AND CASES
+--------------------------------------------
+Full requirement (PDF pages 4):
+
+BUILD:
+  - Login, firms, clients, cases, invitations
+  - Role definitions: partner, editor, invited_reviewer
+  - Invitation links: single-use, with expiry
+  - Server-side: check firm membership AND case permission on EVERY
+    read, change, search, preview, download, live subscription
+  - Case view: documents, team members, branches, review requests, activity
+  - Upload with file type/size validation
+  - Nested folders (folders inside folders) within a case
+  - Move and rename documents/folders
+  - Case-scoped search
+  - Preview (PDF inline, DOCX rendered)
+  - Authorised download
+  - Encrypt stored files using established libraries
+  - Maya can change roles or remove members
+  - Apply access changes to OPEN TABS and reconnecting users (live effect)
+  - Errors must NOT leak private filenames or details
+
+CHECK:
+  - Maya opens Aravali brief ✓   |   Leena opens Malabar agreement ✓
+  - Nisha blocked from Aravali brief ✗
+  - Maya/Arjun/Nisha/Kabir blocked from Malabar agreement ✗
+  - Leena blocked from any Sahyadri document ✗
+  - Test each denial: document ID, preview link, search
+  - Nisha offline → remove access → reconnect → pending edit NOT saved
+
+BRAINSTORMING QUESTIONS (must be ready to answer):
+  Q: Where in backend do you check if a user may open/change a document?
+  Q: How do you store firm and case permissions? Describe one alternative.
+  Q: If Maya removes Nisha, how do you block her open tabs and reconnect?
+  Q: Explain: removing access cannot erase an already-downloaded file.
+
+2.4 TASK 02 — EVIDENCE-LINKED DOCUMENT EDITOR
+-----------------------------------------------
+Full requirement (PDF pages 5-6):
+
+BUILD:
+  - Rich text formatting + autosave
+  - DOCX import/export: headings, bullets, numbering, bold, italic
+  - PDF preview (inline)
+  - Preserve Hindi text in import/export
+  - Show source document beside editable draft
+  - Comments: Kabir can comment on a paragraph/passage
+    - Comment has: location anchor, branch/version reference
+    - Can be resolved or reopened
+    - If paragraph deleted: keep comment, mark location "unresolved"
+    - If paragraph moved: keep comment attached where possible
+  - Review table (see worked example below)
+  - Source links: each table value links to the exact source sentence
+    - Uploading v2 must NOT redirect a v1 source link
+    - If source archived: label "Older version"
+    - If source unavailable: label "Source unavailable"
+  - Lawyer correction: labelled as correction, original values remain visible
+
+REVIEW TABLE WORKED EXAMPLE:
+  Detail         | Values & Sources                    | Status
+  ---------------|-------------------------------------|----------------------
+  Effective date | v1 clause 1: 15 Jun 2027            | Different — needs review
+                 | commercial terms: 1 Jul 2027        |
+  Liability cap  | v1 clause 2: INR 3,000,000          | Different — needs review
+                 | commercial terms: INR 5,000,000     |
+  Notice period  | v1: absent  |  terms: not agreed    | Unknown — NOT "0 days"
+
+  Lawyer correction example: enters INR 4,000,000
+    → Labelled "Lawyer correction by [name]"
+    → Original INR 3,000,000 (v1) and INR 5,000,000 (terms) remain visible
+
+CHECK:
+  - Different dates/amounts shown with their sources
+  - Notice period shown as "Unknown", never "0 days"
+  - Move cited clause → reference still valid
+  - Delete commented paragraph → comment kept, location "unresolved"
+  - Import v2 → old v1 source links unchanged
+  - Import bilingual note → edit → export → reopen → all text intact
+
+2.5 TASK 03 — REAL-TIME EDITING AND RECOVERY
+----------------------------------------------
+Full requirement (PDF pages 7-8):
+
+BUILD:
+  - Show edits to everyone on the same document AND branch
+  - Presence indicators: who is online
+  - Save state indicator: Saved / Saving / Offline
+  - Branches kept separate until merged
+  - Chosen method: Yjs CRDT (fall back to version-vector if Windows issues)
+  - Backend permission check on every incoming change
+  - Offline: keep typed text in open tab (IndexedDB via y-indexeddb)
+  - On reconnect: sync changes, check permissions, combine or show conflict
+  - Show "Saved" ONLY after backend confirms
+  - Backend restart must not lose confirmed saves
+  - Idempotent saves: same edit sent twice → applied once only
+  - Measure and record edit-to-visible latency in README
+
+TEST SCENARIOS (from PDF page 8):
+  Scenario 1 — Two people edit offline:
+    Disconnect Arjun and Nisha. Both change the same sentence.
+    Reconnect with different delays. Keep both changes or show conflict.
+    WHY: "last received wins" silently loses one lawyer's work.
+
+  Scenario 2 — Lost "Saved" reply, retry, restart:
+    Backend saves edit. Browser misses the "Saved" reply.
+    Send same edit again. Restart backend.
+    Edit and revision appear ONCE.
+    WHY: lost reply ≠ failed save. Retry must not duplicate.
+
+  Scenario 3 — Access removed while offline:
+    Nisha offline + types edit. Maya removes Nisha's access.
+    Reconnect Nisha. Block reads/edits/live updates. Pending edit NOT saved.
+    WHY: old login must not bypass revoked access.
+
+TIMING: Measure one edit → other browser time. Record method in README.
+
+2.6 TASK 04 — GIT-STYLE REVISION AND MERGE ENGINE
+---------------------------------------------------
+Full requirement (PDF pages 9-10):
+
+BUILD:
+  - Immutable revisions: old version never changes when newer draft is edited
+  - Each revision records: author, change note, parent revision ID
+  - Merged revision records: both input revisions
+  - Restore old text = new revision (not overwrite)
+  - Branches from a saved version
+  - Three-way merge: compare branch-A head, branch-B head, shared ancestor
+    - Different clauses changed → auto-combine
+    - Same clause changed differently → conflict: show both, require resolution
+  - Conflict resolution: lawyer picks side or writes custom text, records reason
+  - Review states: Draft → In Review → Changes Requested → Approved → Merged
+  - Only a PARTNER with CURRENT case access may approve
+  - Approval records: branch-A revision ID + branch-B revision ID + combined text hash
+  - Approval invalidated if: either branch gets new revision OR combined text changes
+  - Atomic merge: save merged text + both branch links + approval + history TOGETHER
+    or save NONE (all-or-nothing)
+  - Find shared ancestor from revision history for every merge
+
+CHECK SCENARIOS:
+  1. Arjun and Nisha change same clause → conflict shown → resolved → Maya approves → merge
+  2. Change a branch AFTER approval → old approval rejected → fresh preview + approval required
+  3. Backend stops mid-merge → restart → either complete merge OR intact pre-merge state
+  4. Send same merge request twice → executes once only
+
+WORKED EXAMPLE (PDF page 10):
+  Clause        | Ancestor      | Arjun          | Nisha          | Decision
+  --------------|---------------|----------------|----------------|------------------
+  Effective date| 15 Jun 2027   | 1 Jul 2027     | 15 Jun 2027    | Keep Arjun's
+  Notice period | Not included  | Not included   | 30 days        | Keep Nisha's
+  Liability cap | INR 3,000,000 | INR 4,000,000  | INR 5,000,000  | CONFLICT
+
+  Q8 edge case: Maya approves combined draft. Combined WORDING changes (even if
+  neither branch changes). Old approval must be blocked. Store sha256(combined_text).
+
+2.7 TASK 05 — AI SUGGESTIONS, AGENT UI AND CONTEXT
+----------------------------------------------------
+Full requirement (PDF pages 11):
+
+BUILD:
+  - One selected-text rewrite action
+  - Demo mode: prepared AI replies (no model, no API keys)
+  - Record with each request: case, branch, input revision ID, selection text, context
+  - Show old text vs proposed text
+  - Accept / Reject / Undo
+  - Accepting = creates a NORMAL revision on the selected branch
+    (same permissions, version checks, review rules as human edit)
+  - States: queued → running → failed / waiting_for_review / completed / cancelled
+  - Show progress and source references
+  - Cancel and retry actions
+  - Store case-specific instructions/context, allow correction/deletion
+  - Keep cases separate (never mix case A context into case B request)
+  - Control which services receive case data (block unauthorised)
+  - Re-check at APPLY TIME: permission, input revision vs current, selection/context,
+    cancellation state
+
+AI CASES (from ai_cases.json — all 8 must work):
+  NORMAL          : queue → progress → proposal → accept/reject
+  DELAYED_RESULT  : reply arrives after user edited and saved same sentence
+                    → must NOT overwrite newer text → reject or require fresh proposal
+  DUPLICATE_RESULT: same proposal returned twice → applying twice must have no extra effect
+  CANCELLED       : request cancelled → reply arrives → must NOT change draft
+  RETRY_OLD_REPLY : attempt 1 cancelled, attempt 2 started, attempt 1 reply arrives
+                    → must NOT be treated as attempt 2's reply
+  ACCESS_REMOVED  : access removed between request and reply → applying blocked
+  CONTEXT_REMOVED : context instruction deleted after request sent → show changed context
+  FAILED          : request fails → show error → retry keeps current draft safe
+
+KEY PRINCIPLE: The 8 cases test your STATE MACHINE, not hardcoded if/else for these
+specific examples. The logic must work for any input, not just these test cases.
+
+2.8 CONNECTED CHECK — 5-STEP DEMO SEQUENCE (PDF page 12)
+----------------------------------------------------------
+This is the exact sequence to demonstrate (video + live demo at interview):
+
+  Step 1 — Repository and editing:
+    Open Sahyadri case. Arjun and Nisha edit same draft.
+    Show presence and sync state. Confirm Leena cannot read private files.
+
+  Step 2 — Separate drafts:
+    Create branches from saved agreement. Change same clause differently.
+    Kabir comments. Retain correct source and comment locations.
+
+  Step 3 — Review and merge:
+    Resolve conflict. Prepare merge preview. Get Maya's approval.
+    Change one branch before merging. Reject old approval.
+    New preview → resolve conflicts → fresh approval → merge.
+
+  Step 4 — Late work and access:
+    Start AI proposal. Change input version. Try to apply late answer (blocked).
+    Take Nisha offline with unsent edit. Remove access. Reconnect (edit not saved).
+
+  Step 5 — Recovery:
+    Restart after server-confirmed save or interrupted merge.
+    Reopen history, comments, approvals.
+    Show saved work OR intact pre-merge state. No partial commit.
+
+2.9 TEN HANDWRITTEN QUESTIONS (full text, for interview prep)
+--------------------------------------------------------------
+Q1: The backend stops during a merge save. Which records must be saved together,
+    and how does your app avoid a partially saved result?
+
+Q2: Nisha types offline, then loses case access. Why can her old login not save
+    that edit on reconnect? Identify the backend check.
+
+Q3: A paragraph with a comment is moved and later deleted. What does your app
+    retain, and how does it avoid attaching the comment to unrelated text?
+
+Q4: The later Sahyadri agreement and a lawyer's correction both show INR 4,000,000.
+    How does your app show who supplied each value and whether it was approved?
+
+Q5: Arjun and Nisha edit the same sentence while offline. What result does your
+    method produce on reconnect, and when is a user's decision needed?
+
+Q6: The backend saves an edit, but its reply is lost. After a retry and restart,
+    what proves the edit and its revision were saved only once?
+
+Q7: The same two branches are merged again after more edits. How do you find the
+    shared starting version and avoid applying old changes twice?
+
+Q8: Maya approves a combined draft. Its wording changes, but neither branch changes.
+    How does your app block use of the old approval?
+
+Q9: An old AI reply arrives after cancel and retry, with the selected text unchanged.
+    How do you stop it being used as the new reply?
+
+Q10: Suggest one useful extra feature. What risk would it introduce for permissions
+     or saved work, and how would you test it?
+
+[Answers to be filled in during development with actual code/function references]
+
+================================================================================
+SECTION 3 — TECHNOLOGY STACK
+================================================================================
+
+FRONTEND
+---------
+Next.js 14 (App Router) + TypeScript
+  WHAT: React framework with server and client components, file-based routing.
+  WHY: Assignment says "Vaidh uses Next.js (React) with TypeScript — preferred."
+  HOW: App Router for page structure. All data fetching via typed API client
+       talking to FastAPI backend. No Next.js API routes — backend handles all logic.
+  ALTERNATIVES: Vite + React SPA. Rejected because Next.js is explicitly preferred
+                and App Router gives cleaner code splitting.
+
+Tailwind CSS
+  WHAT: Utility-first CSS framework.
+  WHY: Fastest way to build a functional UI without writing custom CSS.
+  ALTERNATIVES: CSS Modules, styled-components. Rejected — slower to prototype.
+
+Tiptap (ProseMirror-based)
+  WHAT: Headless rich-text editor built on ProseMirror.
+  WHY: Supports DOCX-compatible block structure, Yjs collaboration via
+       @tiptap/extension-collaboration, TypeScript-native, actively maintained.
+  HOW: Editor core + StarterKit extension + Collaboration extension (Yjs) +
+       CollaborationCursor (presence). Custom extensions for comment anchors.
+  ALTERNATIVES: Quill (less maintained, no Yjs), Slate (no Yjs integration),
+                TinyMCE (paid for collab), Lexical (no mature Yjs support).
+
+Yjs
+  WHAT: CRDT library. Allows multiple users to edit a shared document
+        concurrently without conflicts, even offline.
+  WHY: Assignment directly references docs.yjs.dev. Industry standard for
+       collaborative editing. IndexedDB persistence for offline recovery.
+  HOW: Y.Doc (shared document state) + Y.WebsocketProvider (server sync) +
+       Y.IndexedDBPersistence (offline storage). Tiptap binds to the Y.XmlFragment.
+  ALTERNATIVES: ShareDB (OT-based, server-heavy), manual version-vector
+       (simpler but requires manual conflict UI). Fallback if ypy has issues.
+
+y-websocket / ypy-websocket
+  WHAT: Server-side Yjs WebSocket protocol handler.
+  WHY: Yjs clients speak a specific binary sync protocol. The server must
+       understand it to relay and persist updates.
+  HOW: ypy-websocket runs inside FastAPI as a WebSocket endpoint. It handles
+       Yjs sync messages and persists the Y.Doc state. Each document+branch
+       combination has its own Y.Doc.
+  RISK: ypy bindings have known Windows issues. If they fail: fall back to
+        version-vector approach (max 2 hours troubleshooting).
+
+React Query (TanStack Query)
+  WHAT: Server state management for React.
+  WHY: Handles loading/error states, caching, background refetch for all
+       REST API calls. Keeps UI in sync with backend without manual state management.
+
+Zustand
+  WHAT: Minimal React state manager.
+  WHY: For client-only state: editor mode, active branch, AI panel visibility.
+       Simpler than Redux for this scale.
+
+BACKEND
+--------
+Python 3.11 + FastAPI
+  WHAT: Python async web framework with automatic OpenAPI docs.
+  WHY: Assignment says "Python with FastAPI — preferred." Async support is
+       essential for WebSocket handling. Auto-generated docs help at interview.
+  HOW: One FastAPI app with routers for each domain (auth, matters, documents,
+       revisions, merge, collab, ai). Uvicorn as the ASGI server.
+
+Pydantic v2
+  WHAT: Data validation library. All request/response schemas defined as
+        Pydantic models.
+  WHY: Installed (v2.14.2). FastAPI uses it internally. Enforces types at
+       the API boundary.
+  NOTE: v2 syntax differs from v1. Use model_config, @model_validator, not
+        class Config or @validator.
+
+SQLAlchemy 2.x
+  WHAT: Python ORM. Maps Python classes to database tables.
+  WHY: Installed (v2.1.6). Provides session management, relationships, and
+       most importantly: transaction control for atomic merges.
+  HOW: Async session factory for all endpoints. Single session per request.
+       One session.begin() block for the merge transaction.
+
+Alembic
+  WHAT: Database migration tool for SQLAlchemy.
+  WHY: Reviewers need `alembic upgrade head` to create the schema from scratch.
+       Tracks schema changes in version files.
+
+SQLite (WAL mode)
+  WHAT: Embedded SQL database. Single file, no separate process.
+  WHY: Local prototype for 5 users. WAL mode allows concurrent reads.
+       Supports ACID transactions — required for atomic merge.
+  HOW: `PRAGMA journal_mode=WAL` on connection. Merge uses
+       `SERIALIZABLE` isolation level.
+  ALTERNATIVES: PostgreSQL (overkill for local prototype, harder to set up),
+                MongoDB (no ACID transactions across collections).
+
+DOCUMENT PROCESSING
+--------------------
+python-docx (v1.2.0)
+  WHAT: Read and write .docx files in Python.
+  WHY: Installed. Only serious Python library for .docx that preserves
+       paragraph styles, runs (bold/italic), lists, Unicode/Hindi.
+  HOW: Import: iterate paragraphs/runs → convert to Tiptap JSON.
+       Export: Tiptap JSON → paragraphs/runs → .docx.
+  RISK: Round-trip fidelity. Must test with bilingual note early.
+
+PyMuPDF / pymupdf (v2.3)
+  WHAT: PDF text and structure extraction.
+  WHY: Installed. Needed to extract clause text, dates, amounts from PDFs
+       for the review table. Also used for PDF preview (render page as image).
+  HOW: fitz.open(pdf_path) → page.get_text() for extraction.
+       page.get_pixmap() for preview rendering.
+
+SECURITY
+---------
+cryptography (v50.0.2) — Fernet symmetric encryption
+  WHAT: Encrypt stored document files at rest.
+  WHY: Assignment says "Encrypt stored private files using established libraries."
+       Fernet is authenticated encryption: tampering detected on decrypt.
+  HOW: One ENCRYPTION_KEY in .env. Fernet(key).encrypt(file_bytes) on upload.
+       Fernet(key).decrypt(encrypted_bytes) on download.
+
+python-jose[cryptography]
+  WHAT: JWT creation and verification.
+  WHY: JWT is the standard for stateless auth tokens.
+  HOW: Access token: 30-min expiry, HS256, in memory (not localStorage).
+       Refresh token: 7-day expiry, in httpOnly cookie.
+
+passlib[bcrypt]
+  WHAT: Password hashing.
+  WHY: Never store plain passwords. bcrypt is the standard for password storage.
+  HOW: CryptContext(schemes=["bcrypt"]). Hash on register. Verify on login.
+
+TESTING
+--------
+pytest + httpx (async test client for FastAPI)
+  WHAT: Python test runner + async HTTP client.
+  WHY: pytest is the standard. httpx AsyncClient works with FastAPI's
+       async endpoints without spinning up a real server.
+
+pytest-asyncio
+  WHAT: pytest plugin for async test functions.
+  WHY: FastAPI endpoints are async; tests must be async too.
+
+Vitest + React Testing Library (frontend)
+  WHAT: Fast unit/integration test runner for Next.js.
+  WHY: Tests permission denials and UI state without a real browser.
+
+================================================================================
+SECTION 4 — SYSTEM ARCHITECTURE
+================================================================================
+
+4.1 OVERALL ARCHITECTURE
+--------------------------
+
+  ┌─────────────────────────────────────────────────────────┐
+  │                    BROWSER (CLIENT)                      │
+  │                                                          │
+  │  Next.js 14 App Router + TypeScript + Tailwind CSS       │
+  │                                                          │
+  │  ┌─────────────────────┐  ┌──────────────────────────┐  │
+  │  │   Tiptap Editor     │  │  Pages / Components      │  │
+  │  │   + Yjs Doc         │  │  React Query (REST)      │  │
+  │  │   + Y.IndexedDB     │  │  Zustand (local state)   │  │
+  │  └──────────┬──────────┘  └────────────┬─────────────┘  │
+  │             │ WebSocket                │ HTTP/REST       │
+  └─────────────┼──────────────────────────┼────────────────┘
+                │                          │
+  ┌─────────────▼──────────────────────────▼────────────────┐
+  │                  FASTAPI BACKEND (Python 3.11)            │
+  │                                                          │
+  │  /auth     /matters    /documents    /revisions          │
+  │  /branches  /merge     /ws/{docId}   /ai                 │
+  │                                                          │
+  │  ┌──────────────────────────────────────────────────┐   │
+  │  │  permissions.py — enforced on EVERY endpoint     │   │
+  │  └──────────────────────────────────────────────────┘   │
+  │                                                          │
+  │  ┌──────────────────────────────────────────────────┐   │
+  │  │  SQLAlchemy ORM + SQLite (WAL mode)              │   │
+  │  └──────────────────────────────────────────────────┘   │
+  │                                                          │
+  │  ┌──────────────────────────────────────────────────┐   │
+  │  │  Encrypted File Storage (Fernet)                 │   │
+  │  │  python-docx (import/export)                     │   │
+  │  │  PyMuPDF (PDF preview + extraction)              │   │
+  │  └──────────────────────────────────────────────────┘   │
+  └─────────────────────────────────────────────────────────┘
+
+4.2 AUTHENTICATION AND AUTHORIZATION FLOW
+-------------------------------------------
+  1. User POSTs {email, password} to /auth/token
+  2. Backend verifies bcrypt hash. Issues:
+       access_token (JWT, 30 min, returned in response body)
+       refresh_token (JWT, 7 days, set as httpOnly cookie)
+  3. Frontend stores access_token in memory (Zustand), never localStorage
+  4. Every API request: Authorization: Bearer <access_token>
+  5. FastAPI dependency get_current_user() decodes and verifies JWT
+  6. FastAPI dependency require_matter_access(matter_id, min_role):
+       a. Calls get_current_user()
+       b. Checks matter_memberships table for (user_id, matter_id)
+       c. Checks firm_id matches user's firm (cross-firm block)
+       d. Checks role >= min_role
+       e. Returns 403 if any check fails
+  7. When access_token expires: POST /auth/refresh with httpOnly cookie
+  8. WebSocket auth: access_token passed as ?token= query param on connect
+     (browsers cannot set Authorization header for WebSocket)
+     Server validates token before accepting the WebSocket handshake
+
+4.3 DOCUMENT PROCESSING FLOW
+------------------------------
+  IMPORT DOCX:
+    1. Receive file via POST /matters/{id}/documents (multipart)
+    2. Validate type (docx/pdf only) and size (max 20MB)
+    3. Encrypt bytes: Fernet(key).encrypt(file_bytes)
+    4. Store encrypted file: storage/{firm_id}/{matter_id}/{uuid}.enc
+    5. Store SHA-256 of original bytes in source_revisions table
+    6. Parse with python-docx: paragraphs → Tiptap JSON
+    7. Store Tiptap JSON as the first doc_revision content
+    8. Return document ID
+
+  EXPORT DOCX:
+    1. GET /documents/{id}/export
+    2. Load Tiptap JSON from latest revision (or specified revision)
+    3. Convert Tiptap JSON → python-docx Document object
+    4. Stream as .docx download
+
+  PDF PREVIEW:
+    1. GET /documents/{id}/preview?page=1
+    2. Decrypt stored file
+    3. pymupdf: render page as PNG pixmap
+    4. Return PNG bytes
+
+4.4 REAL-TIME COLLABORATION FLOW (Yjs path)
+--------------------------------------------
+  CLIENT SIDE:
+    - Tiptap editor binds to Y.Doc via @tiptap/extension-collaboration
+    - Y.WebsocketProvider connects to ws://localhost:8000/ws/{doc_id}_{branch_id}
+      (doc+branch scope: different branches are DIFFERENT Y.Docs)
+    - Y.IndexedDBPersistence: persists Y.Doc state locally for offline recovery
+    - On edit: Yjs creates a binary "update" (CRDT delta)
+    - Provider sends update to server via WebSocket
+    - Also receives updates from other clients via same WebSocket
+
+  SERVER SIDE:
+    - FastAPI WebSocket endpoint /ws/{doc_id}_{branch_id}
+    - ypy-websocket handler: manages Y.Doc state per (doc_id, branch_id)
+    - On every incoming update:
+        a. Verify token (from query param or first message)
+        b. Check matter_membership (user still has access)
+        c. If access revoked: send ACCESS_REVOKED message, close WebSocket
+        d. Apply Yjs update to server Y.Doc
+        e. Persist Y.Doc state to database (binary blob)
+        f. Broadcast update to all other connected clients
+
+  OFFLINE RECOVERY:
+    - Y.IndexedDBPersistence keeps local Y.Doc state between sessions
+    - On reconnect: Y.WebsocketProvider sends local state to server
+    - Server merges with its Y.Doc (CRDT is order-independent)
+    - If user's access was revoked: step (c) blocks the sync
+
+  IDEMPOTENT SAVE:
+    - Each "checkpoint save" (manual save / autosave creating a revision) sends
+      a client-generated UUID (idempotency_key)
+    - Server checks idempotency_key table: if already processed, return 200 with
+      existing revision ID, do NOT create a duplicate revision
+
+4.5 REVISION AND MERGE FLOW
+-----------------------------
+  REVISION MODEL (immutable):
+    Every save creates a new doc_revision record:
+      id, document_id, branch_id, parent_revision_id, content (Tiptap JSON),
+      author_id, change_note, created_at, idempotency_key
+
+  BRANCHING:
+    - Branch record: id, document_id, name, base_revision_id, head_revision_id,
+      status (draft/in_review/approved/merged), created_by
+    - base_revision_id = the revision this branch was forked from
+    - head_revision_id = updated on every new revision on this branch
+
+  THREE-WAY MERGE ALGORITHM:
+    1. Find common ancestor:
+       Walk branch-A's parent chain and branch-B's parent chain.
+       First revision ID that appears in both chains = common ancestor.
+    2. Diff A vs ancestor (what A changed)
+    3. Diff B vs ancestor (what B changed)
+    4. For each paragraph/clause:
+       - Only A changed it → keep A's version
+       - Only B changed it → keep B's version
+       - Both changed it the same way → keep (no conflict)
+       - Both changed it differently → CONFLICT: flag, require resolution
+    5. Lawyer resolves each conflict: pick A, pick B, or write custom text
+    6. Record resolution reason
+
+  APPROVAL:
+    - approval record: id, branch_a_revision_id, branch_b_revision_id,
+      combined_text_hash (sha256), approved_by, approved_at, status
+    - On merge attempt: verify branch_a head == approval.branch_a_revision_id
+      AND branch_b head == approval.branch_b_revision_id
+      AND sha256(current_combined_text) == approval.combined_text_hash
+    - If ANY check fails: status = STALE, require fresh approval
+
+  ATOMIC MERGE TRANSACTION:
+    Single SQLAlchemy session.begin() containing:
+      INSERT doc_revision (merged content)
+      UPDATE branch_a status = MERGED
+      UPDATE branch_b status = MERGED
+      INSERT merge_record (links both branches + merged revision)
+      UPDATE approval status = USED
+    If any step fails → full rollback → database unchanged
+
+4.6 AI SUGGESTION FLOW
+------------------------
+  REQUEST:
+    1. User selects text in editor, clicks "AI Rewrite"
+    2. POST /ai/requests with: matter_id, branch_id, revision_id,
+       selection_text, instruction, context_ids
+    3. Server: check permission, record request with status=QUEUED,
+       generate request_id (UUID)
+    4. Return request_id to client immediately
+    5. Demo mode: look up prepared response from ai_cases.json
+       Real model: async background task calling AI API
+
+  STATE MACHINE:
+    QUEUED → RUNNING → DELIVERED (waiting for review)
+                     → FAILED
+    At any point: → CANCELLED (if user cancels)
+
+  APPLY (accept):
+    1. POST /ai/requests/{id}/accept
+    2. Re-check: user still has permission to this matter+branch
+    3. Re-check: document's current head revision == request.revision_id
+       If not: REJECT (document changed since request was made)
+    4. Re-check: request.status == DELIVERED (not CANCELLED, not already USED)
+    5. Re-check: request_id not already in applied_requests table (dedup)
+    6. If all pass: create new doc_revision with AI text, same as human edit
+    7. Mark request status = APPLIED
+
+  REJECT: POST /ai/requests/{id}/reject → status = REJECTED, no doc change
+
+================================================================================
+SECTION 5 — FOLDER STRUCTURE
+================================================================================
+
+Workspace_Assignment/                  ← project root (workspace opened here)
+│
+├── START_HERE.txt                     ← ORIGINAL — do not touch
+├── Workspace_Assignment.pdf           ← ORIGINAL — do not touch
+├── sample_data/                       ← ORIGINAL — do not touch
+│   ├── README.md
+│   ├── seed_data.json
+│   ├── ai_cases.json
+│   ├── source_manifest.json
+│   └── sources/  (9 source documents)
+│
+├── docs/                              ← project documentation
+│   └── PROJECT_MASTER_GUIDE.txt       ← THIS FILE — single source of truth
+│
+├── backend/                           ← Python FastAPI application
+│   ├── .venv/                         ← Python virtual environment (gitignored)
+│   ├── requirements.txt               ← all Python dependencies pinned
+│   ├── alembic.ini                    ← Alembic config pointing to SQLite DB
+│   ├── .env.example                   ← template for required env vars
+│   ├── .env                           ← actual secrets (gitignored)
+│   │
+│   ├── alembic/                       ← database migration files
+│   │   ├── env.py
+│   │   └── versions/                  ← one file per migration
+│   │
+│   ├── app/
+│   │   ├── __init__.py
+│   │   ├── main.py                    ← FastAPI app, router registration, CORS
+│   │   ├── database.py                ← SQLAlchemy engine, session factory, WAL
+│   │   ├── models.py                  ← ALL SQLAlchemy ORM model classes
+│   │   ├── config.py                  ← Pydantic Settings (reads .env)
+│   │   ├── permissions.py             ← get_current_user, require_matter_access
+│   │   │
+│   │   ├── auth/
+│   │   │   ├── __init__.py
+│   │   │   ├── router.py              ← /auth/token, /auth/refresh, /auth/me
+│   │   │   ├── schemas.py             ← LoginRequest, TokenResponse Pydantic models
+│   │   │   └── service.py             ← password verify, JWT create/decode
+│   │   │
+│   │   ├── firms/
+│   │   │   ├── __init__.py
+│   │   │   ├── router.py              ← /firms, /matters, /members, /invitations
+│   │   │   ├── schemas.py
+│   │   │   └── service.py             ← invitation create/accept, role management
+│   │   │
+│   │   ├── documents/
+│   │   │   ├── __init__.py
+│   │   │   ├── router.py              ← /documents upload/list/preview/download
+│   │   │   ├── schemas.py
+│   │   │   ├── service.py             ← encrypt/decrypt, folder CRUD
+│   │   │   ├── docx_converter.py      ← python-docx ↔ Tiptap JSON
+│   │   │   └── pdf_extractor.py       ← PyMuPDF text extraction + preview
+│   │   │
+│   │   ├── revisions/
+│   │   │   ├── __init__.py
+│   │   │   ├── router.py              ← /revisions, /branches
+│   │   │   ├── schemas.py
+│   │   │   └── service.py             ← save revision, idempotency check
+│   │   │
+│   │   ├── review/
+│   │   │   ├── __init__.py
+│   │   │   ├── router.py              ← /review-table, /comments
+│   │   │   ├── schemas.py
+│   │   │   └── service.py             ← extract values, source links, corrections
+│   │   │
+│   │   ├── merge/
+│   │   │   ├── __init__.py
+│   │   │   ├── router.py              ← /merge/preview, /merge/approve, /merge/execute
+│   │   │   ├── schemas.py
+│   │   │   └── engine.py              ← ancestor lookup, three-way diff, conflict detect
+│   │   │
+│   │   ├── collab/
+│   │   │   ├── __init__.py
+│   │   │   ├── router.py              ← WebSocket /ws/{doc_id}_{branch_id}
+│   │   │   └── manager.py             ← connection registry, ACCESS_REVOKED broadcast
+│   │   │
+│   │   └── ai/
+│   │       ├── __init__.py
+│   │       ├── router.py              ← /ai/requests CRUD + accept/reject
+│   │       ├── schemas.py
+│   │       ├── service.py             ← state machine, version check, dedup
+│   │       └── demo_responses.py      ← prepared responses from ai_cases.json
+│   │
+│   ├── storage/                       ← encrypted document files (gitignored)
+│   │   └── {firm_id}/{matter_id}/{uuid}.enc
+│   │
+│   ├── scripts/
+│   │   ├── seed.py                    ← loads seed_data.json, imports 9 source docs
+│   │   └── reset.py                   ← drops DB + storage, re-runs seed.py
+│   │
+│   └── tests/
+│       ├── conftest.py                ← pytest fixtures: test DB, test client, users
+│       ├── test_auth.py               ← login, wrong password, token expiry
+│       ├── test_permissions.py        ← all 6 cross-firm/cross-matter denials
+│       ├── test_documents.py          ← upload, download, encrypt/decrypt
+│       ├── test_revisions.py          ← immutability, idempotency
+│       ├── test_merge.py              ← ancestor find, conflict detect, atomic merge
+│       └── test_ai.py                 ← all 8 AI cases
+│
+├── frontend/                          ← Next.js application
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── tailwind.config.ts
+│   ├── next.config.ts
+│   ├── .env.local.example
+│   │
+│   └── src/
+│       ├── app/                       ← Next.js App Router
+│       │   ├── layout.tsx             ← root layout, auth provider
+│       │   ├── (auth)/
+│       │   │   ├── login/page.tsx     ← login form
+│       │   │   └── invite/[token]/page.tsx  ← invitation acceptance
+│       │   ├── dashboard/page.tsx     ← matter list for logged-in user
+│       │   └── matters/[matterId]/
+│       │       ├── page.tsx           ← matter overview (docs, members, branches)
+│       │       ├── documents/[docId]/page.tsx  ← editor page
+│       │       └── review/page.tsx    ← review table page
+│       │
+│       ├── components/
+│       │   ├── editor/
+│       │   │   ├── TiptapEditor.tsx   ← editor wrapper + Yjs setup
+│       │   │   ├── Toolbar.tsx        ← formatting buttons
+│       │   │   └── CommentAnchor.tsx  ← comment highlight extension
+│       │   ├── review/
+│       │   │   ├── ReviewTable.tsx    ← the evidence-linked table
+│       │   │   └── CommentPanel.tsx   ← comment list + resolve/reopen
+│       │   ├── merge/
+│       │   │   ├── MergePreview.tsx   ← side-by-side diff
+│       │   │   └── ConflictResolver.tsx
+│       │   ├── ai/
+│       │   │   └── AiSuggestionPanel.tsx
+│       │   └── ui/                    ← Button, Modal, Badge, etc.
+│       │
+│       ├── lib/
+│       │   ├── api.ts                 ← typed fetch wrappers for all endpoints
+│       │   └── auth.ts                ← token store, refresh logic
+│       │
+│       ├── store/
+│       │   └── editorStore.ts         ← Zustand: active branch, AI panel, save state
+│       │
+│       └── types/
+│           └── index.ts               ← shared TypeScript interfaces
+│
+└── README.md                          ← install/run/test instructions for reviewer
+
+================================================================================
+SECTION 6 — DATABASE DESIGN
+================================================================================
+
+DATABASE: SQLite file at backend/vaidh.db
+MODE: WAL (Write-Ahead Log) — set on first connection via PRAGMA
+
+NOTE ON IDs: All primary keys are UUIDs (string). Seed data uses string labels
+(FIRM-A, A-ACQ-001) as logical IDs — we map these to UUIDs in the seed script.
+
+--- TABLE: firms ---
+  id          TEXT PRIMARY KEY    (UUID)
+  name        TEXT NOT NULL
+  created_at  DATETIME
+
+  Example: ('uuid-firm-a', 'Mehta & Rao Legal', '2026-12-18')
+
+--- TABLE: users ---
+  id              TEXT PRIMARY KEY (UUID)
+  firm_id         TEXT FK → firms.id
+  name            TEXT NOT NULL
+  email           TEXT UNIQUE NOT NULL
+  hashed_password TEXT NOT NULL
+  role            TEXT  (partner | editor | invited_reviewer)
+  is_active       BOOL DEFAULT TRUE
+  created_at      DATETIME
+
+  Example: ('uuid-maya', 'uuid-firm-a', 'Maya Sen', 'maya@mehtarao.example',
+            '$2b$12$...bcrypt...', 'partner', TRUE, ...)
+
+--- TABLE: matters ---
+  id          TEXT PRIMARY KEY (UUID)
+  firm_id     TEXT FK → firms.id
+  client_name TEXT NOT NULL
+  name        TEXT NOT NULL
+  status      TEXT DEFAULT 'active'
+  created_at  DATETIME
+
+--- TABLE: matter_memberships ---
+  id         TEXT PRIMARY KEY (UUID)
+  user_id    TEXT FK → users.id
+  matter_id  TEXT FK → matters.id
+  role       TEXT  (partner | editor | invited_reviewer)
+  granted_by TEXT FK → users.id
+  granted_at DATETIME
+  UNIQUE(user_id, matter_id)
+
+  WHY: This is the authorization source. EVERY permission check queries this table.
+  A user with no row here for a matter_id has ZERO access to that matter.
+
+--- TABLE: invitations ---
+  id          TEXT PRIMARY KEY (UUID)
+  matter_id   TEXT FK → matters.id
+  invited_by  TEXT FK → users.id
+  email       TEXT NOT NULL
+  role        TEXT
+  token       TEXT UNIQUE NOT NULL  (single-use secure random token)
+  expires_at  DATETIME
+  accepted_at DATETIME NULLABLE    (NULL = not yet used)
+  created_at  DATETIME
+
+--- TABLE: folders ---
+  id          TEXT PRIMARY KEY (UUID)
+  matter_id   TEXT FK → matters.id
+  parent_id   TEXT NULLABLE FK → folders.id  (NULL = root level)
+  name        TEXT NOT NULL
+  created_by  TEXT FK → users.id
+  created_at  DATETIME
+
+  WHY: Self-referencing FK enables nested folders of any depth.
+
+--- TABLE: source_revisions ---
+  id                   TEXT PRIMARY KEY (UUID)
+  matter_id            TEXT FK → matters.id
+  source_id            TEXT NOT NULL  (e.g. 'SRC-AGREEMENT')
+  revision_number      INT NOT NULL
+  original_filename    TEXT NOT NULL
+  storage_path         TEXT NOT NULL  (path to .enc file)
+  sha256_hash          TEXT NOT NULL  (of original unencrypted bytes)
+  replaces_revision_id TEXT NULLABLE FK → source_revisions.id
+  uploaded_by          TEXT FK → users.id
+  uploaded_at          DATETIME
+
+  WHY: Source revisions are immutable records of uploaded original files.
+  Review table values link here, not to working drafts. Uploading v2 creates
+  a NEW row; v1 row is never changed. Old links remain valid.
+
+--- TABLE: documents ---
+  id                  TEXT PRIMARY KEY (UUID)
+  matter_id           TEXT FK → matters.id
+  folder_id           TEXT NULLABLE FK → folders.id
+  source_revision_id  TEXT NULLABLE FK → source_revisions.id
+  name                TEXT NOT NULL
+  doc_type            TEXT  (docx | pdf)
+  created_by          TEXT FK → users.id
+  created_at          DATETIME
+
+--- TABLE: branches ---
+  id                TEXT PRIMARY KEY (UUID)
+  document_id       TEXT FK → documents.id
+  name              TEXT NOT NULL
+  base_revision_id  TEXT FK → doc_revisions.id  (fork point)
+  head_revision_id  TEXT FK → doc_revisions.id  (latest on this branch)
+  status            TEXT  (draft | in_review | changes_requested | approved | merged)
+  created_by        TEXT FK → users.id
+  created_at        DATETIME
+
+--- TABLE: doc_revisions ---
+  id               TEXT PRIMARY KEY (UUID)
+  document_id      TEXT FK → documents.id
+  branch_id        TEXT FK → branches.id
+  parent_id        TEXT NULLABLE FK → doc_revisions.id
+  content          TEXT NOT NULL  (Tiptap JSON as string)
+  author_id        TEXT FK → users.id
+  change_note      TEXT
+  idempotency_key  TEXT UNIQUE NULLABLE
+  source_type      TEXT  (human | ai_accepted | merge_result | restore)
+  created_at       DATETIME
+
+  WHY IMMUTABLE: Only INSERT here. Never UPDATE content. Old revisions are permanent.
+  parent_id chain is used to find the common ancestor for three-way merge.
+
+--- TABLE: comments ---
+  id               TEXT PRIMARY KEY (UUID)
+  document_id      TEXT FK → documents.id
+  branch_id        TEXT FK → branches.id
+  revision_id      TEXT FK → doc_revisions.id  (revision when comment was made)
+  author_id        TEXT FK → users.id
+  paragraph_id     TEXT NULLABLE  (Tiptap node ID of the anchored paragraph)
+  anchor_text      TEXT NULLABLE  (the text that was selected/highlighted)
+  body             TEXT NOT NULL
+  status           TEXT  (open | resolved | location_unresolved)
+  parent_comment_id TEXT NULLABLE FK → comments.id  (for replies)
+  created_at       DATETIME
+  resolved_at      DATETIME NULLABLE
+
+  WHY location_unresolved: If the anchored paragraph is deleted, we keep the
+  comment but set status = 'location_unresolved'. Never silently delete a comment.
+
+--- TABLE: review_table_entries ---
+  id                   TEXT PRIMARY KEY (UUID)
+  matter_id            TEXT FK → matters.id
+  field_name           TEXT NOT NULL  (effective_date | liability_cap | notice_period)
+  source_revision_id   TEXT FK → source_revisions.id
+  value_text           TEXT NOT NULL  (the found value)
+  source_location      TEXT  (e.g. 'clause 1', 'page 1 paragraph 2')
+  status               TEXT  (confirmed | conflicting | unknown)
+  created_at           DATETIME
+
+--- TABLE: review_corrections ---
+  id                      TEXT PRIMARY KEY (UUID)
+  review_entry_id         TEXT FK → review_table_entries.id
+  corrected_by            TEXT FK → users.id
+  corrected_value         TEXT NOT NULL
+  correction_note         TEXT
+  created_at              DATETIME
+
+  WHY SEPARATE: Original review_table_entries remain untouched.
+  Corrections are additions, not overwrites. The UI shows both.
+
+--- TABLE: review_requests ---
+  id              TEXT PRIMARY KEY (UUID)
+  branch_id       TEXT FK → branches.id
+  requested_by    TEXT FK → users.id
+  requested_at    DATETIME
+  status          TEXT  (pending | changes_requested | approved | rejected)
+
+--- TABLE: approvals ---
+  id                     TEXT PRIMARY KEY (UUID)
+  review_request_id      TEXT FK → review_requests.id
+  branch_a_revision_id   TEXT FK → doc_revisions.id
+  branch_b_revision_id   TEXT FK → doc_revisions.id
+  combined_text_hash     TEXT NOT NULL  (sha256 of resolved combined text)
+  approved_by            TEXT FK → users.id
+  approved_at            DATETIME
+  status                 TEXT  (active | stale | used)
+
+  WHY combined_text_hash: Covers Q8 — if combined text changes even when
+  neither branch changes, the sha256 no longer matches → approval = STALE.
+
+--- TABLE: merge_records ---
+  id                   TEXT PRIMARY KEY (UUID)
+  document_id          TEXT FK → documents.id
+  branch_a_id          TEXT FK → branches.id
+  branch_b_id          TEXT FK → branches.id
+  ancestor_revision_id TEXT FK → doc_revisions.id
+  merged_revision_id   TEXT FK → doc_revisions.id
+  approval_id          TEXT FK → approvals.id
+  merged_by            TEXT FK → users.id
+  merged_at            DATETIME
+
+--- TABLE: ai_requests ---
+  id               TEXT PRIMARY KEY (UUID)
+  matter_id        TEXT FK → matters.id
+  branch_id        TEXT FK → branches.id
+  revision_id      TEXT FK → doc_revisions.id  (revision at time of request)
+  requested_by     TEXT FK → users.id
+  selection_text   TEXT NOT NULL
+  instruction      TEXT NOT NULL
+  proposed_text    TEXT NULLABLE  (filled when reply arrives)
+  status           TEXT  (queued | running | delivered | cancelled | failed |
+                           applied | rejected)
+  attempt_number   INT DEFAULT 1  (incremented on retry; old attempts kept)
+  idempotency_key  TEXT  (for dedup on apply)
+  created_at       DATETIME
+  delivered_at     DATETIME NULLABLE
+
+--- TABLE: idempotency_keys ---
+  key         TEXT PRIMARY KEY
+  result_id   TEXT  (the revision_id or ai_request_id that was created)
+  created_at  DATETIME
+
+  WHY: Covers Q6 — if same edit sent twice after lost reply, server finds key
+  already exists and returns existing result_id without creating a duplicate.
+
+================================================================================
+SECTION 7 — FEATURE IMPLEMENTATION GUIDE
+================================================================================
+
+─────────────────────────────────────────────────────────────────────────────
+FEATURE: Task 0.1 — Environment Setup and Health Check
+STATUS: Completed and Verified
+DATE COMPLETED: 2026-12-18
+─────────────────────────────────────────────────────────────────────────────
+
+WHAT WE BUILT:
+  - backend/ and frontend/ directories inside the workspace root
+  - Python 3.11 virtual environment at backend/.venv
+  - Minimal FastAPI application with one /health endpoint
+  - requirements.txt tracking installed + planned dependencies
+
+WHY IT IS NEEDED:
+  - Every subsequent task installs packages into the venv, not globally.
+    This isolates our project from other Python work on the machine.
+  - The health endpoint proves the server starts correctly before any
+    real logic is added. It is the simplest possible working state to
+    verify from.
+
+WHAT WOULD HAPPEN WITHOUT IT:
+  - Without a venv: package version conflicts could silently break imports.
+  - Without a health check: we would not know the server is running until
+    we build a real endpoint, making early debugging harder.
+
+CONCEPTS TO UNDERSTAND FIRST:
+
+  Virtual Environment (venv):
+    Python installs packages globally by default. A venv is an isolated
+    copy of Python with its own site-packages directory. Any `pip install`
+    inside an activated venv goes only into that venv.
+    Analogy: a venv is like a separate toolbox for one project — you can
+    have different versions of the same tool in different toolboxes.
+
+  FastAPI Application Object:
+    `app = FastAPI(...)` creates the application. It is an ASGI application
+    — a Python standard for async web servers. Uvicorn is the server that
+    runs this ASGI app and listens for HTTP connections.
+
+  CORS Middleware:
+    When the Next.js frontend (port 3000) calls the FastAPI backend (port
+    8000), the browser's Same-Origin Policy blocks it by default. CORS
+    (Cross-Origin Resource Sharing) middleware adds response headers that
+    tell the browser the backend allows requests from port 3000.
+
+IMPLEMENTATION APPROACH:
+  1. Created directories: backend/, frontend/, backend/app/
+  2. Created venv: `python -m venv .venv`
+  3. Bootstrapped pip: `python -m ensurepip --upgrade`
+     (needed because the venv was created without pip)
+  4. Installed FastAPI + Uvicorn into venv
+  5. Wrote app/main.py with FastAPI app, CORS middleware, /health endpoint
+  6. Started server with uvicorn, verified /health returns correct JSON
+
+FILES INVOLVED:
+  backend/.venv/                    Python virtual environment
+  backend/app/__init__.py           Makes app/ a Python package
+  backend/app/main.py               FastAPI app entry point
+  backend/requirements.txt          Dependency list
+
+KEY FUNCTIONS AND CLASSES:
+  FastAPI()                         Creates the application
+  app.add_middleware(CORSMiddleware) Adds CORS headers
+  @app.get("/health")               Registers the health check route
+  health_check() -> dict            Returns status JSON
+
+EXECUTION FLOW:
+  1. Developer activates venv: .venv\Scripts\Activate.ps1
+  2. Runs: uvicorn app.main:app --reload
+  3. Uvicorn imports app.main, finds the FastAPI app object
+  4. Uvicorn starts listening on 127.0.0.1:8000
+  5. GET http://127.0.0.1:8000/health arrives
+  6. FastAPI routes it to health_check()
+  7. Returns {"status": "ok", "service": "vaidh-backend", "version": "0.1.0"}
+
+COMMANDS RUN:
+  python -m venv .venv
+  .venv\Scripts\Activate.ps1
+  python -m ensurepip --upgrade
+  python -m pip install fastapi "uvicorn[standard]"
+  uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+ACTUAL TEST RESULT:
+  GET http://127.0.0.1:8000/health
+  Response: {"status":"ok","service":"vaidh-backend","version":"0.1.0"}
+  HTTP 200 OK — PASSED
+
+COMMON ERRORS AND FIXES:
+  Error: venv created without pip (only python.exe in Scripts/)
+  Fix: python -m ensurepip --upgrade inside the venv
+
+  Error: "ModuleNotFoundError: No module named 'fastapi'" despite pip install
+  Fix: The shell retained the system Python context. Must activate the venv
+       before running pip, or use the venv's python.exe directly.
+
+  Error: Stop-Process "Cannot find process" after Uvicorn exits
+  Fix: Uvicorn on Windows sometimes launches as a child process. The parent
+       PID is gone when the child takes over. This is harmless.
+
+REAL-WORLD ANALOGY:
+  This is like setting up a workshop before building anything. You first
+  install the electrical outlets (venv), then plug in one power tool and
+  verify it works (health check), before bringing in all the other tools.
+
+INTERVIEW EXPLANATION:
+  "I started by creating a Python virtual environment so all project
+  dependencies are isolated. The first working endpoint is a /health check
+  — it verifies the server starts, CORS is configured, and the deployment
+  pipeline has something to test before any business logic exists."
+
+─────────────────────────────────────────────────────────────────────────────
+FEATURE: Task 0.3–0.9 + Phase 1 (1.1–1.11) — Core Backend Foundation
+STATUS: Completed and Verified
+DATE COMPLETED: 2026-12-19
+─────────────────────────────────────────────────────────────────────────────
+
+WHAT WE BUILT:
+  Complete core backend: configuration, database, all ORM models, security
+  utilities, permission system, 4 API routers, seed/reset scripts, and 12
+  passing automated tests covering auth, RBAC, invitations, and file encryption.
+
+FOLDER STRUCTURE CREATED:
+  backend/
+    app/
+      core/
+        __init__.py
+        config.py          — pydantic-settings v2, auto-generates Fernet key if missing
+        database.py        — sync SQLAlchemy engine, WAL + FK pragmas, get_db dependency
+        security.py        — bcrypt, PyJWT, Fernet encrypt/decrypt, invitation tokens
+        permissions.py     — get_current_user, require_case_access(min_role) factory
+      models/
+        __init__.py
+        models.py          — 15 ORM models (Firm, User, Case, CaseMembership, Invitation,
+                             Folder, Document, Revision, Comment, EvidenceLink,
+                             EvidenceCorrection, Approval, MergeRecord, AISuggestion,
+                             IdempotencyKey)
+      routers/
+        __init__.py
+        auth.py            — login, /me, logout, refresh
+        cases.py           — list/get cases, invitations, revoke members
+        folders.py         — CRUD for nested folders
+        documents.py       — upload, list, get, download, rename/move
+    tests/
+      __init__.py
+      conftest.py          — session-scoped seed, TestClient, 5 user token fixtures,
+                             3 case_id fixtures, nisha_user_id fixture
+      test_auth_rbac.py    — 12 tests
+    seed.py                — idempotent: creates all tables, 5 users, 3 cases, 7
+                             memberships, 9 source documents (encrypted + parsed)
+    reset.py               — deletes DB + storage contents, re-runs seed
+    .env                   — local dev secrets (gitignored)
+    .env.example           — template for new developers
+  .gitignore               — excludes .venv, .env, storage/, *.db, node_modules/
+
+PACKAGES ADDED:
+  pydantic-settings==2.16.4  — installed (not in original requirements.txt)
+
+API ROUTES CREATED:
+  POST   /api/auth/login                              — email+pw → JWT + httpOnly cookie
+  GET    /api/auth/me                                 — current user
+  POST   /api/auth/logout                             — clears cookie
+  POST   /api/auth/refresh                            — issue new access token from cookie
+  GET    /api/cases                                   — list user's cases
+  GET    /api/cases/{case_id}                         — case detail + members + doc count
+  POST   /api/cases/{case_id}/invitations             — create single-use invitation (partner)
+  POST   /api/invitations/{token}/accept              — accept invitation
+  DELETE /api/cases/{case_id}/members/{user_id}       — revoke membership (partner)
+  POST   /api/cases/{case_id}/folders                 — create folder (editor+)
+  GET    /api/cases/{case_id}/folders                 — list folders as tree
+  PATCH  /api/folders/{folder_id}                     — rename or move
+  DELETE /api/folders/{folder_id}                     — delete if empty
+  POST   /api/cases/{case_id}/documents               — upload DOCX/PDF (editor+)
+  GET    /api/cases/{case_id}/documents               — list docs with optional ?q= search
+  GET    /api/documents/{doc_id}                      — doc metadata + current revision
+  GET    /api/documents/{doc_id}/download             — decrypt and stream file
+  PATCH  /api/documents/{doc_id}                      — rename or move
+
+SECURITY DECISIONS:
+
+  token_version — JWT invalidation without a blocklist:
+    User.token_version (int, default 0) is embedded in every JWT payload.
+    When a partner revokes a member (DELETE /api/cases/{case_id}/members/{user_id}),
+    the target user's token_version is incremented in the database.
+    get_current_user() compares payload["token_version"] against user.token_version.
+    If they differ, the token is rejected with 401 immediately — no DB query needed
+    to maintain a blocklist, and the revocation takes effect on the NEXT request,
+    not at token expiry (which could be 30 minutes away).
+    WHY: Old login must not bypass revoked access (seed_data.json note + PDF Task 03).
+
+  Fernet encryption for stored files:
+    Every uploaded file is encrypted with Fernet (symmetric authenticated encryption)
+    before writing to disk. The key is in .env / ENCRYPTION_KEY. Fernet includes an
+    HMAC so tampering is detected on decrypt. Files at rest are unreadable without the key.
+    Storage path: storage/{firm_id}/{case_id}/{uuid}.enc
+    WHY: "Encrypt stored private files using established libraries" (PDF Task 01).
+
+  Single-use invitation tokens:
+    generate_invitation_token() returns (raw_token, sha256_hash). Only the hash is
+    stored in the DB. The raw token is returned once in the API response (in production
+    it would be emailed). On acceptance: used_at is set, and subsequent attempts with
+    the same token return 400. Expiry is enforced at acceptance time.
+    WHY: "Invitation links: single-use, with expiry" (PDF Task 01).
+
+  Cross-firm isolation:
+    require_case_access() checks BOTH that an active CaseMembership row exists AND
+    that case.firm_id == current_user.firm_id. A membership row alone is not enough —
+    we also verify the case's firm matches the user's firm. This blocks any scenario
+    where a cross-firm user might have been accidentally added.
+
+PYTEST RESULTS (2026-12-19):
+  Platform: win32, Python 3.11.9, pytest-9.2.0
+  Collected: 12 items
+
+  tests/test_auth_rbac.py::test_login_success                            PASSED
+  tests/test_auth_rbac.py::test_login_wrong_password                     PASSED
+  tests/test_auth_rbac.py::test_login_wrong_email                        PASSED
+  tests/test_auth_rbac.py::test_me_requires_auth                         PASSED
+  tests/test_auth_rbac.py::test_me_returns_correct_user                  PASSED
+  tests/test_auth_rbac.py::test_firm_isolation_leena_cannot_access_sahyadri  PASSED
+  tests/test_auth_rbac.py::test_kabir_cannot_access_aravali              PASSED
+  tests/test_auth_rbac.py::test_nisha_cannot_access_aravali              PASSED
+  tests/test_auth_rbac.py::test_revoked_user_blocked                     PASSED
+  tests/test_auth_rbac.py::test_invitation_single_use                    PASSED
+  tests/test_auth_rbac.py::test_invitation_expired                       PASSED
+  tests/test_auth_rbac.py::test_encrypted_storage                        PASSED
+
+  Result: 12 passed, 0 failed in 9.66s
+
+EXECUTION FLOW FOR SEED:
+  1. Run: cd backend && python reset.py         (drops DB, clears storage, re-seeds)
+  2. Run: cd backend && python seed.py          (idempotent: skips existing records)
+  3. Run: cd backend && uvicorn app.main:app --reload
+  4. Run: cd backend && python -m pytest tests/ -v
+
+KEY FUNCTIONS:
+  security.py::hash_password(plain) → bcrypt hash
+  security.py::verify_password(plain, hashed) → bool
+  security.py::create_access_token(data, expires_delta) → JWT string (HS256, PyJWT)
+  security.py::create_refresh_token(data) → JWT string (7-day expiry)
+  security.py::decode_token(token) → payload dict (raises HTTPException 401 on failure)
+  security.py::encrypt_file(bytes) → Fernet ciphertext
+  security.py::decrypt_file(bytes) → plaintext (raises 500 on key mismatch)
+  security.py::generate_invitation_token() → (raw_token, sha256_hash)
+  permissions.py::get_current_user(credentials, db) → User ORM object
+  permissions.py::require_case_access(min_role) → FastAPI dependency factory
+  models.py::User.token_version → int, incremented on access revocation
+
+─────────────────────────────────────────────────────────────────────────────
+
+STATUS: Completed and Verified
+DATE COMPLETED: 2026-12-18
+─────────────────────────────────────────────────────────────────────────────
+
+WHAT WE BUILT:
+  All backend Python dependencies installed into backend/.venv and pinned
+  in requirements.txt. One planned dependency (python-jose) was replaced
+  after a security audit found an unpatched CVE.
+
+DEPENDENCY AUDIT FINDINGS:
+
+  python-jose — REJECTED (security vulnerability)
+    CVE: PYSEC-2026-4298 — HMAC token-forgery attack via malformed public keys.
+    Status: Unpatched. Last release was 3.5.0 with no fix available.
+    Replacement: PyJWT[crypto] v2.15.1 — actively maintained (Sep 2026).
+    No known vulnerabilities.
+    Why this matters: JWT is the authentication foundation. A token-forgery
+    vulnerability would allow an attacker with our public key to forge tokens.
+
+  passlib — KEPT (v1.9.6, updated Dec 2026). Previously appeared unmaintained.
+  bcrypt  — KEPT (v5.1.0). Maintained by PyCA. Clean.
+  pymupdf — NOTE: import as 'import pymupdf' (not 'import fitz') in v2.x.
+
+PACKAGES INSTALLED AND VERIFIED:
+
+  Package              Version   Purpose
+  -------------------- --------- ------------------------------------
+  sqlalchemy           2.1.6     ORM and transaction management
+  alembic              1.20.1    Database migrations
+  PyJWT[crypto]        2.15.1    JWT creation and verification
+  passlib[bcrypt]      1.9.6     Password hashing API
+  bcrypt               5.1.0     bcrypt implementation
+  cryptography         51.0.1    Fernet encryption + JWT crypto
+  python-docx          1.2.0     DOCX import/export
+  pymupdf              2.3       PDF text extraction and preview
+  aiofiles             25.1.0    Async file I/O
+  python-multipart     0.0.37    File upload parsing
+  httpx                0.29.0    Async HTTP client (tests)
+  pytest               9.2.0     Test runner
+  pytest-asyncio       1.5.0     Async test support
+  anyio[trio]          4.16.0    Async backend for tests
+
+VERIFICATION: All 15 packages import successfully in backend/.venv.
+
+FILES MODIFIED:
+  backend/requirements.txt   — clean pinned direct dependencies
+
+ARCHITECTURE DECISION: See Section 8 — DECISION 008 (PyJWT over python-jose)
+
+─────────────────────────────────────────────────────────────────────────────
+FEATURE: Phase 1 — Core Backend Foundation + Task 01 (Auth, RBAC, Storage)
+STATUS: Completed and Verified
+DATE COMPLETED: 2026-12-18
+─────────────────────────────────────────────────────────────────────────────
+
+FILES CREATED:
+  backend/app/core/__init__.py
+  backend/app/core/config.py          pydantic-settings v2, auto-generates Fernet key if missing
+  backend/app/core/database.py        SQLAlchemy sync engine, WAL + FK pragmas, get_db
+  backend/app/core/security.py        bcrypt, PyJWT, Fernet encrypt/decrypt, invitation tokens
+  backend/app/core/permissions.py     get_current_user (token_version check), require_case_access
+  backend/app/models/__init__.py
+  backend/app/models/models.py        15 ORM models (all tables from Section 6)
+  backend/app/routers/__init__.py
+  backend/app/routers/auth.py         POST /api/auth/login|logout|refresh, GET /api/auth/me
+  backend/app/routers/cases.py        GET/POST /api/cases, invitations, DELETE member
+  backend/app/routers/folders.py      CRUD nested folders
+  backend/app/routers/documents.py    upload/list/get/download/rename (Fernet encrypted)
+  backend/tests/__init__.py
+  backend/tests/conftest.py           session-scoped seed, TestClient, 5 user tokens, case fixtures
+  backend/tests/test_auth_rbac.py     12 RBAC tests
+  backend/seed.py                     idempotent seed: firms→users→cases→memberships→9 docs
+  backend/reset.py                    drop DB+storage, re-run seed
+  backend/.env.example
+  .gitignore
+
+FILES MODIFIED:
+  backend/app/main.py                 routers registered with /api prefix, version 0.2.0
+
+KEY DESIGN DECISIONS:
+
+  token_version — JWT revocation without a blocklist:
+    User.token_version (int, default 0) is embedded in every JWT payload.
+    When Maya revokes Nisha's access, the DELETE /members endpoint increments
+    Nisha's token_version in the DB. get_current_user() compares the JWT's
+    token_version field against the DB value. Mismatch → HTTP 401 immediately.
+    This invalidates ALL of Nisha's existing tokens (access + refresh) without
+    needing a token blocklist table or Redis.
+
+  Fernet encryption for stored files:
+    Every uploaded file (and all 9 seeded source documents) is encrypted with
+    Fernet(ENCRYPTION_KEY) before writing to storage/. The plaintext never
+    touches disk. On download, the endpoint decrypts in memory and streams.
+    Fernet is authenticated encryption: tampering detected on decrypt.
+
+  SHA-256 invitation hashes:
+    generate_invitation_token() returns (raw_token, hashed_token).
+    Only the hash is stored in DB. The raw token is returned once in the API
+    response (simulating an email link). accept_invitation() hashes the
+    incoming token and looks up by hash — the raw token is never stored.
+    Single-use enforced by invitation.used_at != None check.
+
+  Cross-firm isolation in require_case_access():
+    Two independent checks:
+    1. Active CaseMembership row exists for (user_id, case_id)
+    2. case.firm_id == current_user.firm_id
+    Both must pass. This means: even if someone crafts a JWT with a different
+    firm_id, the DB membership check stops them. And even if a membership
+    somehow exists for a cross-firm case, the firm_id check stops them.
+
+API ROUTES CREATED:
+  POST   /api/auth/login              email+password → access_token + httpOnly refresh cookie
+  GET    /api/auth/me                 current user info (requires Bearer token)
+  POST   /api/auth/logout             clears refresh cookie
+  POST   /api/auth/refresh            new access token from httpOnly refresh cookie
+  GET    /api/cases                   list cases current user has active membership in
+  GET    /api/cases/{case_id}         case detail + members + document count
+  POST   /api/cases/{case_id}/invitations   create single-use invitation (partner only)
+  POST   /api/invitations/{token}/accept    accept invitation (creates CaseMembership)
+  DELETE /api/cases/{case_id}/members/{user_id}   revoke + increment token_version
+  POST   /api/cases/{case_id}/folders       create folder (editor+)
+  GET    /api/cases/{case_id}/folders       list folder tree
+  PATCH  /api/folders/{folder_id}           rename or move folder (editor+)
+  DELETE /api/folders/{folder_id}           delete if empty (editor+)
+  POST   /api/cases/{case_id}/documents     upload file — encrypt+store (editor+)
+  GET    /api/cases/{case_id}/documents     list documents with optional ?q= search
+  GET    /api/documents/{doc_id}            document metadata + current revision
+  GET    /api/documents/{doc_id}/download   decrypt+stream original file (all roles)
+  PATCH  /api/documents/{doc_id}            rename or move to folder (editor+)
+
+SEED/RESET:
+  python reset.py     — drops DB + clears storage, re-runs seed from scratch
+  python seed.py      — idempotent: skips already-created rows
+  All 9 source documents encrypted and imported. Originals in sample_data/sources/ untouched.
+  All users seeded with password: Password123!
+
+ACTUAL TEST RESULTS:
+  Command: python -m pytest tests/test_auth_rbac.py -v
+  Result:  12 passed, 0 failed in 4.64s
+
+  test_login_success                               PASSED
+  test_login_wrong_password                        PASSED
+  test_login_wrong_email                           PASSED
+  test_me_requires_auth                            PASSED
+  test_me_returns_correct_user                     PASSED
+  test_firm_isolation_leena_cannot_access_sahyadri PASSED
+  test_kabir_cannot_access_aravali                 PASSED
+  test_nisha_cannot_access_aravali                 PASSED
+  test_revoked_user_blocked                        PASSED
+  test_invitation_single_use                       PASSED
+  test_invitation_expired                          PASSED
+  test_encrypted_storage                           PASSED
+
+  reset.py output verified: all 2 firms, 5 users, 3 cases, 7 memberships,
+  9 encrypted source documents created from clean state.
+
+─────────────────────────────────────────────────────────────────────────────
+FEATURE: Tasks 02, 03, 04 & 05 — Complete Backend Engine & Verification
+STATUS: Completed and Verified
+DATE COMPLETED: 2026-12-23
+─────────────────────────────────────────────────────────────────────────────
+
+WHAT WE BUILT & WIRED (main.py v0.3.0):
+
+  Task 02 — Document Engine, DOCX/PDF, Comments & Evidence Linking
+    - backend/app/services/doc_engine.py
+        * DOCX import/export (python-docx) preserving Unicode/Hindi text,
+          headings, bullet/numbered lists, bold/italic/underline runs.
+        * PDF text extraction & base64 PNG page preview (PyMuPDF).
+        * Strict immutability: original uploaded/seeded files are never overwritten
+          (is_original_immutable=True).
+    - backend/app/routers/comments_evidence.py
+        * Paragraph/block-level comments anchored to persistent block_id.
+          Moving a block preserves the comment; deleting a block marks comments
+          as `unresolved_deleted_block` (never silently dropped).
+        * Evidence Review Table API for effective_date, liability_cap, and
+          notice_period exposing source_revision_id, quoted_text, original_value,
+          lawyer_correction, and status.
+        * PDF preview (/api/documents/{doc_id}/preview) and DOCX export
+          (/api/documents/{doc_id}/export).
+
+  Task 03 — Real-time Collaboration, Presence, Offline Sync & Idempotency
+    - backend/app/routers/collab.py
+        * WebSocket endpoint /ws/documents/{doc_id}?token=...&branch=...
+          Validates JWT, token_version, and active CaseMembership on connect AND
+          before processing/broadcasting every message.
+        * Live presence broadcast (active users + focused block_id).
+        * Session engine bound via Depends(get_db) for fresh per-message checks
+          compatible with test overrides.
+        * REST sync endpoint POST /api/documents/{doc_id}/sync supporting
+          Idempotency-Key header (stored in IdempotencyKey table) and optimistic
+          concurrency (HTTP 409 Conflict returning both versions on stale
+          base_revision_id).
+    - backend/app/routers/cases.py
+        * Revoking membership now also flags active WebSocket sessions via
+          revoke_user_from_doc(user_id).
+
+  Task 04 — Git-style Revision, Branching, 3-Way Merge & Partner Approvals
+    - backend/app/services/merge_engine.py
+        * Cleaned up LCA finder over the revision DAG (handles repeated merges).
+        * Block-level three-way merge auto-merging non-overlapping edits and
+          returning structured conflict objects when both branches modify the
+          same block.
+    - backend/app/routers/revisions.py
+        * List history, GET /api/revisions/compare (block diff), create branch,
+          restore revision (creates new immutable revision), merge preview,
+          conflict resolution, partner-only approval (/api/merge/approve), and
+          atomic merge execution (/api/merge/execute) in a single transaction.
+        * Approval invalidated (status=`invalidated`, HTTP 409) if combined
+          content hash or branch heads change after approval.
+
+  Task 05 — AI Suggestions (demo mode via sample_data/ai_cases.json)
+    - backend/app/models/models.py
+        * Added attempt_id, error_message, feedback, and applied_revision_id
+          columns to AISuggestion.
+    - backend/app/routers/ai.py
+        * Loads prepared demo responses from sample_data/ai_cases.json.
+        * State machine: queued -> running -> completed / failed / cancelled
+          (post-review: applied / rejected / undone).
+        * Unique attempt_id bound to current revision_id per request.
+        * Supports accept, reject, retry, undo, deliver, cancel, and feedback.
+        * Never auto-applies AI output. On accept, re-verifies active case
+          permission, latest attempt_id, revision_id match, and non-duplicate
+          state; rejects stale/cancelled/duplicate requests with HTTP 409.
+
+FILES CREATED / UPDATED:
+  Created:
+    backend/app/routers/ai.py
+    backend/tests/test_core_features.py
+  Updated:
+    backend/app/main.py
+    backend/app/models/models.py
+    backend/app/routers/cases.py
+    backend/app/routers/collab.py
+    backend/app/routers/comments_evidence.py
+    backend/app/routers/revisions.py
+    backend/app/services/merge_engine.py
+
+ACTUAL TEST RESULTS (2026-12-23):
+  Command: .\.venv\Scripts\python.exe -m pytest tests/ -v
+  Platform: win32, Python 3.11.9, pytest-9.2.0
+  Collected: 23 items
+  Result:    23 passed, 0 failed (1 deprecation warning) in 20.87s
+
+  tests/test_auth_rbac.py (12/12 PASSED):
+    test_login_success                                       PASSED
+    test_login_wrong_password                                PASSED
+    test_login_wrong_email                                   PASSED
+    test_me_requires_auth                                    PASSED
+    test_me_returns_correct_user                             PASSED
+    test_firm_isolation_leena_cannot_access_sahyadri         PASSED
+    test_kabir_cannot_access_aravali                         PASSED
+    test_nisha_cannot_access_aravali                         PASSED
+    test_revoked_user_blocked                                PASSED
+    test_invitation_single_use                               PASSED
+    test_invitation_expired                                  PASSED
+    test_encrypted_storage                                   PASSED
+
+  tests/test_core_features.py (11/11 PASSED):
+    test_docx_hindi_unicode_roundtrip_and_immutability       PASSED
+    test_pdf_preview_extraction                              PASSED
+    test_comment_move_and_deleted_block_status               PASSED
+    test_evidence_table_and_lawyer_correction                PASSED
+    test_sync_idempotency_and_409_conflict                   PASSED
+    test_revoked_user_blocked_from_ws_and_collab_save        PASSED
+    test_three_way_merge_clean_and_conflict                  PASSED
+    test_partner_approval_invalidation_and_atomic_merge      PASSED
+    test_revision_compare_and_restore                        PASSED
+    test_ai_suggestion_lifecycle_and_undo                    PASSED
+    test_ai_stale_duplicate_cancelled_attempt_rejected       PASSED
+
+─────────────────────────────────────────────────────────────────────────────
+FEATURE: Phase 3 — Next.js 14 Frontend + Root README
+STATUS: Completed and Verified (next build passed, exit code 0)
+DATE COMPLETED: 2026-12-23
+─────────────────────────────────────────────────────────────────────────────
+
+ARCHITECTURE (Workspace_Assignment/frontend/):
+  - Next.js 14 (App Router) + TypeScript + Tailwind CSS + lucide-react
+  - Tiptap v2 (@tiptap/react, @tiptap/starter-kit, @tiptap/pm)
+  - Light/neutral law-firm theme (slate/navy/gold palette)
+  - API & WS base URLs via frontend/.env.local:
+      NEXT_PUBLIC_API_URL=http://localhost:8000
+      NEXT_PUBLIC_WS_URL=ws://localhost:8000
+
+PAGES & COMPONENTS CREATED:
+  frontend/src/app/layout.tsx                                 Root layout + AuthProvider
+  frontend/src/app/globals.css                                Legal theme + Tiptap canvas styling
+  frontend/src/app/page.tsx                                   Redirect to /cases or /login
+  frontend/src/app/login/page.tsx                             Login + 1-click Demo Accounts panel
+  frontend/src/app/cases/page.tsx                             Matter sidebar, folders, docs, upload, members/invites
+  frontend/src/app/cases/[caseId]/documents/[docId]/page.tsx  Tiptap editor, WS presence, 409 banner, PDF preview, DOCX export
+  frontend/src/components/RoleBadge.tsx                       Role & status badges
+  frontend/src/components/editor/CommentsPanel.tsx            Block comments + unresolved_deleted_block handling
+  frontend/src/components/editor/EvidencePanel.tsx            Review table + lawyer corrections
+  frontend/src/components/editor/RevisionsMergePanel.tsx      Branches, diff, 3-way merge, partner approval, atomic execute
+  frontend/src/components/editor/AIRewritePanel.tsx           AI rewrite state machine (accept/reject/retry/undo/feedback)
+  frontend/src/lib/api.ts                                     Typed REST client + download helper
+  frontend/src/lib/auth.tsx                                   Session token + AuthContext
+  frontend/src/lib/types.ts                                   Shared TypeScript interfaces + demo accounts
+  frontend/src/lib/docFormat.ts                               Tiptap <-> Vaidh content_json converters with persistent block_id
+  README.md                                                   Root setup, run, credentials, test & Windows troubleshooting guide
+
+─────────────────────────────────────────────────────────────────────────────
+
+================================================================================
+SECTION 8 — ARCHITECTURE DECISIONS
+================================================================================
+
+DECISION 001 — SQLite over PostgreSQL
+  Decision : Use SQLite with WAL mode as the sole database.
+  Date     : 2026-12-18
+  Context  : Local prototype, 5 users, single machine.
+  Chosen   : SQLite WAL mode
+  Rejected : PostgreSQL
+  Reason   : PostgreSQL requires a running server process, pg_hba.conf setup,
+              and a separate install step — this creates friction for reviewers.
+              SQLite is a single file. WAL mode gives concurrent reads. ACID
+              transactions cover the atomic merge requirement.
+  Trade-off: SQLite does not scale to production. Acceptable for this assignment.
+  Risk     : SQLite's default locking can cause "database is locked" under heavy
+              concurrent writes. Mitigated by WAL mode + connection pooling.
+
+DECISION 002 — Yjs / ypy-websocket for real-time collaboration
+  Decision : Try ypy-websocket (Python Yjs binding) first.
+  Date     : 2026-12-18
+  Context  : Assignment references Yjs docs. Need CRDT for offline editing.
+  Chosen   : ypy-websocket inside FastAPI
+  Fallback : Version-vector conflict detection (manual resolution UI)
+  Reason   : Keeps everything in one Python process. No separate Node.js server.
+  Trade-off: ypy bindings are less battle-tested on Windows than y-websocket (Node).
+  Trigger for fallback: Windows import errors or sync failures within 2 hours.
+
+DECISION 003 — JWT tokens (access in memory, refresh in httpOnly cookie)
+  Decision : Access token in JS memory, refresh token in httpOnly cookie.
+  Date     : 2026-12-18
+  Context  : Need stateless auth that survives page refresh.
+  Chosen   : Access token (30 min) in Zustand store; refresh token (7 days) in cookie.
+  Rejected : Both tokens in localStorage (XSS risk), session cookies (stateful).
+  Reason   : Memory prevents XSS token theft. httpOnly cookie prevents JS access
+              to refresh token. SameSite=Strict prevents CSRF.
+  Trade-off: Access token lost on page refresh → automatic refresh call needed.
+
+DECISION 004 — Fernet symmetric encryption for stored files
+  Decision : Encrypt every stored document file with Fernet.
+  Date     : 2026-12-18
+  Context  : Assignment says "encrypt stored private files using established libraries."
+  Chosen   : cryptography.fernet.Fernet — single key from env
+  Rejected : Per-file keys (complex key management), no encryption (non-compliant).
+  Reason   : Fernet is authenticated encryption (HMAC). Tampering detected on decrypt.
+              Single key in .env is simple and secure for a local prototype.
+  Trade-off: If the key is lost, all files are unrecoverable. Acceptable for prototype.
+
+DECISION 005 — Nested folders via self-referencing FK
+  Decision : Implement nested folders as a self-referencing folders table.
+  Date     : 2026-12-18
+  Context  : Task 01 explicitly requires "folders inside folders."
+  Chosen   : folders.parent_id FK → folders.id (NULL = root)
+  Rejected : Flat list with path string (harder to query subtrees),
+              closure table (over-engineered for this scale).
+  Reason   : Self-referencing FK is the simplest correct approach. Depth is
+              limited in practice (lawyers don't nest folders 10 levels deep).
+
+DECISION 006 — Approval fingerprint includes combined text hash
+  Decision : Store sha256(combined_text) in approvals table, not just revision IDs.
+  Date     : 2026-12-18
+  Context  : Q8 — approval must be invalidated if combined text changes even when
+             neither branch revision changes.
+  Chosen   : approvals.combined_text_hash = sha256(resolved_combined_text)
+  Rejected : Only storing branch revision IDs (misses combined-text-only changes).
+  Reason   : The combined text is what Maya actually reviewed. Any change to it —
+             even whitespace or punctuation — means she did not review the new text.
+
+DECISION 008 — PyJWT over python-jose
+  Decision : Use PyJWT[crypto] instead of python-jose for JWT operations.
+  Date     : 2026-12-18 (discovered during Task 0.2 dependency audit)
+  Context  : python-jose was originally planned for JWT signing/verification.
+  Finding  : python-jose has PYSEC-2026-4298 — an unpatched HMAC token-forgery
+             vulnerability. Attackers with the service's public key can forge
+             HS256 tokens. No fix is available in any released version.
+  Chosen   : PyJWT[crypto] v2.15.1 — same interface, actively maintained,
+             no known vulnerabilities as of Dec 2026.
+  Trade-off: Minor API syntax difference (jose.jwt vs jwt). No functional impact.
+  Decision : All Python packages installed in backend/.venv, never globally.
+  Date     : 2026-12-18
+  Reason   : Prevents version conflicts with other Python projects on the machine.
+             Reviewer can reproduce exact environment with requirements.txt.
+
+================================================================================
+SECTION 9 — DEVELOPMENT ROADMAP
+================================================================================
+
+PHASE 0 — Environment and Foundation
+  Status: IN PROGRESS
+  Tasks:
+    0.1  Create virtual environment at backend/.venv              ✅ DONE
+    0.2  Install all Python dependencies into venv                ✅ DONE
+    0.3  Create Next.js app in frontend/
+    0.4  Install frontend dependencies (Tiptap, Yjs, React Query, Zustand)
+    0.5  Create SQLAlchemy models (models.py) for all tables in Section 6
+    0.6  Set up Alembic, create initial migration, run alembic upgrade head
+    0.7  Write seed.py: load seed_data.json, create users with hashed passwords,
+         import 9 source documents (encrypt + store + create source_revision rows)
+    0.8  Write reset.py: drop DB + storage, re-run seed.py
+    0.9  Verify: python scripts/seed.py runs clean; DB has correct rows
+  Acceptance: seed.py and reset.py run without error from a clean state
+  Dependencies: none
+
+PHASE 1 — Authentication and Permissions (Task 01 core)
+  Status: COMPLETED ✅ — 12/12 tests pass
+  Tasks:
+    1.1  Implement JWT service (create/decode access + refresh tokens)
+    1.2  Implement password hashing (passlib bcrypt)
+    1.3  POST /auth/token (login endpoint)
+    1.4  POST /auth/refresh (refresh token endpoint)
+    1.5  GET /auth/me (current user endpoint)
+    1.6  get_current_user() FastAPI dependency
+    1.7  require_matter_access(matter_id, min_role) dependency
+    1.8  Cross-firm block (users cannot access other firm's matters)
+    1.9  POST /matters/{id}/invitations (create single-use invitation)
+    1.10 POST /invitations/{token}/accept (accept invitation)
+    1.11 Basic login page in Next.js
+  Tests: test_auth.py, test_permissions.py (all 6 denial scenarios)
+  Acceptance: all denial tests pass; no 200 returned to blocked user
+
+PHASE 2 — Document Storage and Import (Task 01+02)
+  Status: COMPLETED ✅ — upload, Fernet encrypt/decrypt, folder CRUD, search all working
+  Tasks:
+    2.1  Encrypted file storage service (encrypt/decrypt with Fernet)
+    2.2  POST /matters/{id}/documents (upload DOCX or PDF)
+    2.3  File type and size validation
+    2.4  DOCX → Tiptap JSON converter (docx_converter.py)
+    2.5  PDF text extractor (pdf_extractor.py)
+    2.6  PDF preview renderer (page as PNG)
+    2.7  GET /documents/{id}/preview (PDF preview endpoint)
+    2.8  GET /documents/{id}/download (authenticated, encrypted download)
+    2.9  Folder CRUD: create, rename, move, nested
+    2.10 Case-scoped search endpoint
+  Tests: test_documents.py, cross-matter read denials
+  Acceptance: Maya reads Aravali brief; Nisha denied; Leena denied all FIRM-A docs
+
+PHASE 3 — Rich Text Editor and Revisions (Task 02+04)
+  Status: PLANNED
+  Tasks:
+    3.1  Tiptap editor in Next.js (without Yjs first — basic editing)
+    3.2  POST /documents/{id}/revisions (save revision endpoint)
+    3.3  Idempotency key check on save
+    3.4  GET /documents/{id}/revisions (revision history list)
+    3.5  GET /revisions/{id} (load specific revision content)
+    3.6  Autosave: debounced save every 3 seconds
+    3.7  GET /documents/{id}/export (Tiptap JSON → DOCX download)
+    3.8  Bilingual note round-trip test: import → edit → export → reopen
+  Tests: test_revisions.py (immutability, idempotency)
+  Acceptance: edit chain produces correct immutable revision records
+
+PHASE 4 — Review Table and Comments (Task 02)
+  Status: PLANNED
+  Tasks:
+    4.1  Value extraction from DOCX/PDF text (dates, amounts, notice)
+    4.2  POST /matters/{id}/review-table (create review entries)
+    4.3  GET /matters/{id}/review-table (with source links and status)
+    4.4  POST /review-table/{id}/corrections (lawyer correction)
+    4.5  Source link validation (v1 links survive v2 upload)
+    4.6  Comment creation on a paragraph (anchor by node ID + anchor text)
+    4.7  Resolve / reopen comment endpoints
+    4.8  Comment status = location_unresolved when paragraph deleted
+    4.9  Review table UI component
+    4.10 Comment panel UI component
+  Tests: review table values correct; source links survive v2 upload
+  Acceptance: exact worked example from PDF page 6 reproduced
+
+PHASE 5 — Branching and Three-Way Merge (Task 04)
+  Status: PLANNED
+  Tasks:
+    5.1  Branch creation from a revision
+    5.2  Branch listing and status transitions
+    5.3  Common ancestor lookup algorithm (parent chain walk)
+    5.4  Diff engine: paragraph-level diff using diff-match-patch
+    5.5  Merge preview endpoint: returns auto-merged + conflict markers
+    5.6  Conflict resolution: lawyer picks side or writes custom text
+    5.7  Approval endpoint (partner only, records revision IDs + text hash)
+    5.8  Approval stale check (branch changed or combined text changed)
+    5.9  Atomic merge transaction (single session.begin())
+    5.10 Merge UI: side-by-side diff, conflict resolver, approve button
+  Tests: test_merge.py (ancestor find, conflict detect, atomic merge, stale approval)
+  Acceptance: exact worked example from PDF page 10 reproduced
+
+PHASE 6 — Real-Time Collaboration (Task 03)
+  Status: PLANNED
+  Tasks:
+    6.1  WebSocket endpoint /ws/{doc_id}_{branch_id}
+    6.2  Test ypy-websocket on Windows — if fails, switch to version-vector
+    6.3  Connection manager: register/unregister clients per doc+branch
+    6.4  Permission check on every incoming WebSocket message
+    6.5  ACCESS_REVOKED broadcast when member removed
+    6.6  Tiptap Collaboration extension + Y.WebsocketProvider in frontend
+    6.7  Y.IndexedDBPersistence for offline storage
+    6.8  Presence indicators (who is online, CollaborationCursor)
+    6.9  Save state indicator (Saved / Saving / Offline)
+    6.10 Latency measurement (timestamp edit → receipt)
+  Tests: test_collab.py — 3 scenarios from PDF page 8
+  Acceptance: all three collaboration scenarios pass
+
+PHASE 7 — AI Demo Mode (Task 05)
+  Status: PLANNED
+  Tasks:
+    7.1  AI request model and state machine
+    7.2  Demo mode: prepared responses mapped from ai_cases.json
+    7.3  POST /ai/requests (create request, return request_id)
+    7.4  GET /ai/requests/{id} (poll status)
+    7.5  POST /ai/requests/{id}/accept (with all re-checks)
+    7.6  POST /ai/requests/{id}/reject
+    7.7  POST /ai/requests/{id}/cancel
+    7.8  POST /ai/requests/{id}/retry (new attempt, old attempt kept)
+    7.9  DELAYED_RESULT: compare revision_id at apply time
+    7.10 DUPLICATE_RESULT: idempotency_key dedup on apply
+    7.11 AI suggestion panel UI
+  Tests: test_ai.py — all 8 cases
+  Acceptance: all 8 AI cases produce correct state transitions
+
+PHASE 8 — Integration and Submission
+  Status: PLANNED
+  Tasks:
+    8.1  End-to-end connected check (5 steps from PDF page 12)
+    8.2  Complete README.md
+    8.3  Test setup from a clean copy (new directory, fresh DB)
+    8.4  Record 3-4 minute video
+    8.5  Write 10 handwritten answers (update Section 11 of this guide first)
+    8.6  Scan answers to PDF
+    8.7  ZIP code (exclude .venv, .env, storage/, node_modules/, .next/)
+    8.8  Upload ZIP + scan to Google Drive
+    8.9  Submit form
+
+================================================================================
+SECTION 10 — TESTING AND DEBUGGING
+================================================================================
+
+TESTING STRATEGY
+-----------------
+Unit tests     : Individual functions (JWT encode/decode, bcrypt hash, diff engine,
+                 ancestor lookup, Fernet encrypt/decrypt)
+Integration    : Full request/response through FastAPI using httpx.AsyncClient
+                 against a test SQLite database (in-memory or temp file)
+Permission tests: Every access denial scenario from seed_data with explicit
+                  assertions on HTTP 403 response body
+Collaboration  : Programmatic tests sending WebSocket messages as different users
+                 (more reliable than manual two-browser testing)
+AI state tests : Simulate all 8 cases by injecting mock delayed replies
+
+RUNNING TESTS
+--------------
+  cd backend
+  .venv\Scripts\activate
+  pytest tests/ -v
+
+SECURITY TESTS (minimum required)
+-----------------------------------
+  - POST /documents/{firm-b-doc-id} as a FIRM-A user → expect 403
+  - GET /documents/{restricted-matter-doc-id} as Nisha → expect 403
+  - GET /documents/{any-doc-id} with expired JWT → expect 401
+  - POST /branches/{id}/approve as editor (not partner) → expect 403
+  - POST /ai/requests/{id}/accept after access revoked → expect 403
+  - POST /ai/requests/{id}/accept after document changed → expect 409
+
+[Actual test results will be added here as tests are run]
+
+================================================================================
+SECTION 11 — INTERVIEW PREPARATION
+================================================================================
+
+COMPLETE PROJECT EXPLANATION (2 minutes, no jargon)
+-----------------------------------------------------
+"I built Vaidh, a legal document collaboration platform for law firms. It has
+five main features: secure per-firm document storage, a rich-text editor with
+source-linked review tables, real-time co-editing using a CRDT library called Yjs,
+a Git-style branching and merge system with partner approval, and an AI rewrite
+tool with safe accept/reject workflows. The tech stack is Next.js for the frontend
+and FastAPI with SQLite for the backend. Every permission check runs on the server —
+the UI shows or hides things, but the backend enforces every access rule independently."
+
+ARCHITECTURE EXPLANATION
+-------------------------
+[To be refined with actual implementation details]
+
+ANSWERS TO THE 10 HANDWRITTEN QUESTIONS
+-----------------------------------------
+[To be filled in during Phase 5-7 with actual function/table names]
+
+Q1 — Atomic merge:
+  Tables saved together in one transaction: doc_revisions (merged content),
+  branches (status=merged for both), merge_records, approvals (status=used).
+  Method: single SQLAlchemy session.begin() — if any INSERT/UPDATE raises,
+  the whole transaction rolls back. The database remains at pre-merge state.
+  [Add actual function name after implementation]
+
+Q2 — Revoked access on reconnect:
+  On reconnect, the WebSocket handler calls require_matter_access() which
+  queries matter_memberships for (nisha.id, matter_id). The row was deleted by
+  Maya's remove-member call. Query returns None → 403 / ACCESS_REVOKED message.
+  The pending Yjs update is never applied because the server rejects the WebSocket
+  sync before writing to the database.
+  [Add actual function name after implementation]
+
+Q3 — Comment after paragraph deletion:
+  Comments store: paragraph_id (Tiptap node ID) + anchor_text (the selected text).
+  When a paragraph is deleted, we detect that the paragraph_id no longer exists in
+  the current revision's Tiptap JSON. We set comment.status = 'location_unresolved'.
+  The comment body and author are preserved. We never re-attach to a different
+  paragraph because that would be worse than showing "location unresolved."
+  [Add actual function name after implementation]
+
+Q4 — INR 4,000,000 from two sources:
+  The review_table_entries table stores value_text + source_revision_id for each
+  found value. The review_corrections table stores corrected_value + corrected_by.
+  The API returns both: { source: "v2 clause 2", value: "4,000,000" } and
+  { correction_by: "Arjun Rao", value: "4,000,000", approved: false }.
+  The UI labels them differently: "Found in document" vs "Lawyer correction (Arjun)".
+
+Q5 — Offline conflict (Yjs path):
+  Yjs CRDT merges character-level changes using a logical clock. If Arjun inserts
+  "X" and Nisha inserts "Y" at the same position, Yjs produces "XY" or "YX"
+  deterministically — both edits are preserved, no data lost. User decision only
+  needed if the resulting combined text is semantically nonsensical (which Yjs
+  cannot detect — that is a human judgment).
+  (Version-vector fallback: server returns 409 Conflict with both versions;
+  user picks one or writes custom text.)
+
+Q6 — Idempotent save proof:
+  Each save request includes an idempotency_key (UUID generated by the client
+  before sending). Server checks idempotency_keys table. If key exists: return
+  existing revision_id (HTTP 200), no INSERT. After restart: SQLite WAL mode
+  ensures the committed revision survives. The idempotency_keys row also survives.
+  So retry after restart finds the key, returns the same revision_id once.
+  [Add actual table/function name after implementation]
+
+Q7 — Shared starting version for repeated merge:
+  The ancestor lookup walks parent_id chains: for branch-A and branch-B, we
+  collect all ancestor revision IDs in sets. The most recent revision ID that
+  appears in BOTH sets is the common ancestor. For a second merge after more edits,
+  the previous merged revision becomes the new base, so the new common ancestor
+  is found correctly from the updated revision history.
+
+Q8 — Approval stale when combined text changes:
+  The approvals table stores combined_text_hash = sha256(combined_text_at_approval).
+  At merge time: re-compute sha256 of current combined text. If it differs from
+  stored hash, approval.status = 'stale'. This catches any change to the combined
+  text — including conflict resolution changes — even if neither branch revision
+  changed.
+
+Q9 — Stale AI reply after cancel+retry:
+  Each AI request has a UUID (id) and an attempt_number. Cancel sets the original
+  request's status = CANCELLED. Retry creates a NEW request row with a new UUID
+  (or increments attempt_number). When the old reply arrives, the server looks up
+  the request by its original ID and finds status = CANCELLED. The apply check
+  rejects it: "request is not in DELIVERED state." The new request is a different
+  row entirely — the old reply has no way to affect it.
+
+Q10 — Extra feature:
+  "Audit log: record every permission check, document access, and edit with
+  timestamp and user. Risk: sensitive document content could appear in logs if
+  audit records include too much context. Mitigation: log access events (user,
+  document_id, action, timestamp) but never log document text. Test by asserting
+  audit_log rows exist after each operation and asserting no text content in rows."
+
+DIFFICULT INTERVIEW QUESTIONS
+-------------------------------
+Q: Why not use PostgreSQL?
+A: SQLite is sufficient for a local prototype with 5 users. It eliminates the
+   install/config overhead for the reviewer. PostgreSQL would be appropriate for
+   production. I documented this decision and its trade-offs in the codebase.
+
+Q: What if two people submit a merge at exactly the same time?
+A: SQLite's SERIALIZABLE isolation means one transaction will block until the
+   other completes. The second merge will then find the first branch already
+   has status=MERGED and will reject. Only one merge succeeds.
+
+Q: How do you know the DOCX export preserves the Hindi text?
+A: python-docx stores text as Unicode internally. As long as we write the
+   Run.text back as a Unicode string, the encoding is preserved. The test
+   imports 03_bilingual_client_note.docx, makes a small change to an English
+   paragraph, exports to DOCX, reopens with python-docx, and asserts that the
+   Hindi string "सूचना की अवधि अभी तय नहीं हुई है।" is present in the output.
+
+Q: Can a user read a document they downloaded before access was revoked?
+A: No — removing access cannot erase a local download. This is an inherent
+   limitation acknowledged in the assignment itself. The app blocks all NEW
+   server reads/writes after revocation. We document this limitation in README.
+
+================================================================================
+SECTION 12 — SETUP AND EXECUTION
+================================================================================
+
+[This section will be completed as the actual setup procedure is verified.
+ Below is the planned structure — commands will be confirmed after implementation.]
+
+PREREQUISITES
+--------------
+  - Python 3.11.x (use this version, not 3.13)
+  - Node.js 20.x LTS
+  - npm 10.x
+  - Git
+
+BACKEND SETUP
+--------------
+  cd backend
+  python -m venv .venv
+  .venv\Scripts\activate          # Windows
+  # source .venv/bin/activate     # Mac/Linux
+  pip install -r requirements.txt
+
+  cp .env.example .env
+  # Edit .env: set SECRET_KEY and ENCRYPTION_KEY
+
+  alembic upgrade head             # creates vaidh.db with all tables
+  python scripts/seed.py           # loads users, matters, and all 9 source docs
+
+RESET (restore to clean starting state)
+-----------------------------------------
+  python scripts/reset.py          # drops DB + storage, re-runs seed.py
+
+FRONTEND SETUP
+---------------
+  cd frontend
+  npm install
+  cp .env.local.example .env.local
+
+START THE APPLICATION
+----------------------
+  # Terminal 1 (backend):
+  cd backend && .venv\Scripts\activate && uvicorn app.main:app --reload
+
+  # Terminal 2 (frontend):
+  cd frontend && npm run dev
+
+  # Open: http://localhost:3000
+
+TEST ACCOUNTS
+--------------
+  [Passwords to be set in seed.py and documented here after Phase 0]
+  maya@mehtarao.example    / [password]   partner, FIRM-A
+  arjun@mehtarao.example   / [password]   editor,  FIRM-A
+  nisha@mehtarao.example   / [password]   editor,  FIRM-A (restricted access)
+  kabir@reviewer.example   / [password]   reviewer,FIRM-A (invited)
+  leena@iyermenon.example  / [password]   partner, FIRM-B
+
+RUN TESTS
+----------
+  cd backend && .venv\Scripts\activate && pytest tests/ -v
+
+ENVIRONMENT VARIABLES REQUIRED (.env)
+---------------------------------------
+  SECRET_KEY=       # random 32-byte hex string for JWT signing
+  ENCRYPTION_KEY=   # Fernet key (generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+  DATABASE_URL=     # sqlite:///./vaidh.db
+  ACCESS_TOKEN_EXPIRE_MINUTES=30
+  REFRESH_TOKEN_EXPIRE_DAYS=7
+
+KNOWN LIMITATIONS (to state in README)
+-----------------------------------------
+  - Local prototype only; not production-ready
+  - SQLite does not support high concurrent writes (fine for 5 users)
+  - Downloaded files cannot be undownloaded after access revocation (by design)
+  - [Additional limitations added during development]
+
+================================================================================
+END OF PROJECT MASTER GUIDE
+Last Updated: Phase 1 complete — 12/12 RBAC tests pass, seed/reset verified.
+Next update: After Phase 0 (environment setup) is complete and verified.
+================================================================================
+
+
+================================================================================
+SECTION 9 — DEVELOPMENT ROADMAP UPDATE (Phase 1 complete)
+================================================================================
+
+PHASE 0 STATUS UPDATE (2026-12-19):
+  0.5  ✅ DONE — 15 SQLAlchemy models in app/models/models.py
+  0.7  ✅ DONE — seed.py: firms, users, cases, memberships, 9 source docs (encrypt+parse)
+  0.8  ✅ DONE — reset.py: drops DB + storage, calls seed.py directly (no subprocess)
+  0.9  ✅ DONE — seed.py idempotent, reset.py verified clean from scratch
+
+PHASE 1 STATUS UPDATE (2026-12-19): ALL TASKS COMPLETE ✅
+  1.1  ✅ JWT service (create_access_token, create_refresh_token, decode_token) — security.py
+  1.2  ✅ Password hashing (hash_password, verify_password via passlib bcrypt) — security.py
+  1.3  ✅ POST /api/auth/login — routers/auth.py
+  1.4  ✅ POST /api/auth/refresh — routers/auth.py
+  1.5  ✅ GET /api/auth/me — routers/auth.py
+  1.6  ✅ get_current_user() FastAPI dependency — permissions.py
+  1.7  ✅ require_case_access(min_role) dependency — permissions.py
+  1.8  ✅ Cross-firm block: case.firm_id == user.firm_id check in require_case_access
+  1.9  ✅ POST /api/cases/{id}/invitations (partner only, 7-day expiry) — routers/cases.py
+  1.10 ✅ POST /api/invitations/{token}/accept — routers/cases.py
+  1.11 ✅ Login page scaffolding deferred to frontend phase
+
+PYTEST RESULTS (12 passed, 0 failed):
+  test_login_success                               PASSED
+  test_login_wrong_password                        PASSED
+  test_login_wrong_email                           PASSED
+  test_me_requires_auth                            PASSED
+  test_me_returns_correct_user                     PASSED
+  test_firm_isolation_leena_cannot_access_sahyadri PASSED
+  test_kabir_cannot_access_aravali                 PASSED
+  test_nisha_cannot_access_aravali                 PASSED
+  test_revoked_user_blocked                        PASSED
+  test_invitation_single_use                       PASSED
+  test_invitation_expired                          PASSED
+  test_encrypted_storage                           PASSED
+
+================================================================================

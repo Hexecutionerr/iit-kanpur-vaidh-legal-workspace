@@ -1,0 +1,56 @@
+rules:
+  - capability: shell
+    effect: allow
+    match:
+      # npm / node / npx
+      - npm *
+      - npx *
+      - node *
+      # Python / pip
+      - python *
+      - pip *
+      # Git safe operations
+      - git status *
+      - git status
+      - git log *
+      - git diff *
+      - git add *
+      - git commit *
+      - git checkout *
+      - git branch *
+      - git fetch *
+      - git pull *
+      - git push *
+      - git stash *
+      - git show *
+      - git init *
+      - git init
+      - git clone *
+      - git config *
+      # PowerShell read and inspect
+      - Get-ChildItem *
+      - Get-Content *
+      - Select-String *
+      - Select-Object *
+      - Test-Path *
+      - Resolve-Path *
+      - Write-Output *
+      - Write-Host *
+      - Set-Location *
+      - cd *
+      - dir *
+      - dir
+      - cat *
+      - type *
+      - echo *
+      # Dev servers and tools
+      - uvicorn *
+      - alembic *
+      - pytest *
+      - pytest
+  - capability: web_search
+    effect: allow
+  - capability: skill
+    effect: allow
+policies:
+  - approve-for-me

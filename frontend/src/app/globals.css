@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    @apply bg-[#F4F5F7] text-slate-900 antialiased;
+  }
+}
+
+/* Tiptap / ProseMirror Legal Document Canvas Styling */
+.vaidh-editor .ProseMirror {
+  @apply outline-none min-h-[540px] px-10 py-8 text-[15px] leading-relaxed text-slate-800;
+  font-family: Georgia, Cambria, "Noto Sans Devanagari", "Nirmala UI", serif;
+}
+
+.vaidh-editor .ProseMirror p {
+  @apply mb-3 rounded-sm transition-colors;
+}
+
+.vaidh-editor .ProseMirror h1 {
+  @apply text-2xl font-bold text-navy-900 mb-4 mt-2 pb-1 border-b border-slate-200;
+}
+
+.vaidh-editor .ProseMirror h2 {
+  @apply text-xl font-semibold text-navy-900 mb-3 mt-5;
+}
+
+.vaidh-editor .ProseMirror h3 {
+  @apply text-lg font-semibold text-navy-800 mb-2 mt-4;
+}
+
+.vaidh-editor .ProseMirror ul {
+  @apply list-disc pl-6 mb-3 space-y-1;
+}
+
+.vaidh-editor .ProseMirror ol {
+  @apply list-decimal pl-6 mb-3 space-y-1;
+}
+
+.vaidh-editor .ProseMirror blockquote {
+  @apply border-l-4 border-gold-500 pl-4 italic text-slate-600 my-3;
+}
+
+.vaidh-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  @apply text-slate-400 float-left h-0 pointer-events-none;
+}
+
+.vaidh-editor .ProseMirror [data-block-id] {
+  position: relative;
+}
+
+.vaidh-editor .ProseMirror [data-block-id]:hover {
+  @apply bg-slate-50/80;
+}
+
+/* Clean custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-slate-300 rounded-full;
+}
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-slate-400;
+}
